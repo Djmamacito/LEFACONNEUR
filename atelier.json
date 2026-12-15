@@ -1,0 +1,13 @@
+{
+  "type": "minecraft:notice",
+  "title": {"text": "△ L'Atelier de LeFaçonneur △", "color": "#D8B66A", "bold": true},
+  "body": [
+    {"type": "minecraft:plain_message", "contents": {"text": "L'Œil veille sur Drogiland. Entre dans l'Atelier pour voir ta fiche, le Grimoire, le Marché et les Convocations.", "color": "#A39BAE"}, "width": 300}
+  ],
+  "pause": false,
+  "action": {
+    "label": {"text": "Entrer dans l'Atelier", "color": "#D8B66A"},
+    "width": 200,
+    "action": {"type": "custom", "id": "lefaconneur:menu"}
+  }
+}
