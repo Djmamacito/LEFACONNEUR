@@ -43,6 +43,26 @@ final class Menus {
         return o;
     }
 
+    /** Objet Minecraft affiche a gauche, texte a droite. */
+    static JsonObject objet(String id, JsonElement description) {
+        JsonObject o = new JsonObject();
+        o.addProperty("type", "minecraft:item");
+        JsonObject item = new JsonObject();
+        item.addProperty("id", id);
+        o.add("item", item);
+        JsonObject desc = new JsonObject();
+        desc.add("contents", description);
+        desc.addProperty("width", 260);
+        o.add("description", desc);
+        o.addProperty("show_decoration", false);
+        o.addProperty("show_tooltip", false);
+        return o;
+    }
+
+    static JsonObject ornement() {
+        return ligne(texte("✦ ─────── △ ─────── ✦", "#8A6A3A"));
+    }
+
     static JsonArray assembler(JsonObject... morceaux) {
         JsonArray a = new JsonArray();
         a.add("");
@@ -51,8 +71,13 @@ final class Menus {
     }
 
     static JsonObject bouton(String label, String couleur, String id, String payload, int largeur) {
+        return bouton(label, couleur, id, payload, largeur, null);
+    }
+
+    static JsonObject bouton(String label, String couleur, String id, String payload, int largeur, String aide) {
         JsonObject b = new JsonObject();
         b.add("label", texte(label, couleur));
+        if (aide != null) b.add("tooltip", texte(aide, IVOIRE));
         b.addProperty("width", largeur);
         JsonObject action = new JsonObject();
         action.addProperty("type", "custom");
@@ -111,31 +136,37 @@ final class Menus {
             joueur.openDialog(Holder.direct(dialogue));
         } catch (Exception e) {
             LeFaconneur.LOG.error("[LeFaconneur] Fenetre invalide : {}", e.getMessage());
+            joueur.sendSystemMessage(Charte.alerte("Le menu n'a pas pu s'ouvrir : " + e.getMessage()));
         }
     }
 
     // --- Fenetres ----------------------------------------------------------------
     static JsonObject principal(JsonObject d, List<String> enLigne, boolean relie) {
         JsonArray corps = new JsonArray();
-        corps.add(ligne(texte("L'Œil veille sur Drogiland.", PIERRE)));
+        corps.add(ornement());
         JsonObject f = d != null && d.has("fiche") && d.get("fiche").isJsonObject() ? d.getAsJsonObject("fiche") : null;
         if (f != null) {
-            corps.add(ligne(assembler(texteGras(s(f, "nom", d.get("player").getAsString()), IVOIRE),
-                    texte("  ·  " + s(f, "grade_romain", "I") + " · " + s(f, "grade", ""), OR))));
+            JsonArray carte = assembler(texteGras(s(f, "nom", "?"), IVOIRE), texte("\n", null),
+                    texte(s(f, "grade_romain", "I") + " · " + s(f, "grade", ""), OR));
             String ordre = s(f, "ordre", "");
-            if (!ordre.isEmpty()) corps.add(ligne(assembler(texte("Ordre : ", PIERRE), texte(ordre, CUIVRE))));
-        } else if (relie) {
-            corps.add(ligne(texte("Aucune fiche liée. Sur Discord : /lier puis /fiche.", CUIVRE)));
+            if (!ordre.isEmpty()) {
+                carte.add(texte("\n", null));
+                carte.add(texte("◈ " + ordre, CUIVRE));
+            }
+            corps.add(objet("minecraft:name_tag", carte));
         } else {
-            corps.add(ligne(texte("LeFaçonneur est injoignable pour le moment.", CUIVRE)));
+            corps.add(objet("minecraft:name_tag", texte(relie
+                    ? "Aucune fiche liée.\nEn jeu : /atelier lier, puis suis les instructions."
+                    : "LeFaçonneur est injoignable pour le moment.", CUIVRE)));
         }
-        corps.add(ligne(assembler(texte("Dans le Temple (" + enLigne.size() + ") : ", PIERRE),
+        corps.add(objet("minecraft:ender_eye", assembler(texte("Dans le Temple · " + enLigne.size() + "\n", ARCANE),
                 texte(String.join(", ", enLigne), IVOIRE))));
+        corps.add(ornement());
         JsonArray b = new JsonArray();
-        b.add(bouton("Ma fiche", OR, "fiche", null, 150));
-        b.add(bouton("Le Grimoire", IVOIRE, "grimoire", null, 150));
-        b.add(bouton("Le Marché", CUIVRE, "marche", null, 150));
-        b.add(bouton("Convocations", ARCANE, "convocations", null, 150));
+        b.add(bouton("✎ Ma fiche", OR, "fiche", null, 150, "Ton personnage, ton grade et ton histoire"));
+        b.add(bouton("☰ Le Grimoire", IVOIRE, "grimoire", null, 150, "Les annonces de l'Atelier"));
+        b.add(bouton("◈ Le Marché", CUIVRE, "marche", null, 150, "Échanges et pactes entre joueurs"));
+        b.add(bouton("△ Convocations", ARCANE, "convocations", null, 150, "Les prochaines tenues de l'Atelier"));
         JsonObject fen = fenetre("△ L'Atelier de LeFaçonneur △", corps, null, b, 2, false);
         fen.add("exit_action", bouton("Fermer", PIERRE, "fermer", null, 150));
         return fen;
@@ -145,56 +176,88 @@ final class Menus {
         JsonArray corps = new JsonArray();
         JsonObject f = d != null && d.has("fiche") && d.get("fiche").isJsonObject() ? d.getAsJsonObject("fiche") : null;
         if (f == null) {
-            corps.add(ligne(texte("Ta fiche n'est pas encore liée. Sur Discord : /lier puis /fiche.", CUIVRE)));
+            corps.add(objet("minecraft:name_tag", texte("Ta fiche n'est pas encore liée.\nEn jeu : /atelier lier.", CUIVRE)));
         } else {
-            corps.add(ligne(texteGras(s(f, "nom", "—"), OR)));
-            corps.add(ligne(texte(s(f, "grade_romain", "I") + " · " + s(f, "grade", ""), OR)));
-            String[][] champs = {{"Métier", "metier"}, {"Race", "race"}, {"Ordre", "ordre"}, {"Croyance", "croyance"},
-                    {"Affinité", "affinite"}, {"Traits", "traits"}, {"Devise", "devise"}};
+            corps.add(objet("minecraft:name_tag", assembler(texteGras(s(f, "nom", "—"), OR), texte("\n", null),
+                    texte(s(f, "grade_romain", "I") + " · " + s(f, "grade", ""), OR), texte("\n", null),
+                    texte(s(f, "metier", ""), IVOIRE))));
+            corps.add(ornement());
+            String[][] champs = {{"Race", "race"}, {"Ordre", "ordre"}, {"Croyance", "croyance"},
+                    {"Affinité", "affinite"}, {"Traits", "traits"}};
+            JsonArray infos = new JsonArray();
+            infos.add("");
             for (String[] c : champs) {
                 String v = s(f, c[1], "");
-                if (!v.isEmpty()) corps.add(ligne(assembler(texte(c[0] + " : ", PIERRE), texte(v, IVOIRE))));
+                if (v.isEmpty()) continue;
+                infos.add(texte(c[0] + " : ", PIERRE));
+                infos.add(texte(v + "\n", IVOIRE));
             }
+            if (infos.size() > 1) corps.add(objet("minecraft:writable_book", infos));
+            String stats = s(f, "stats", "");
+            if (!stats.isEmpty()) corps.add(objet("minecraft:clock", texte(stats, IVOIRE)));
+            String devise = s(f, "devise", "");
+            if (!devise.isEmpty()) corps.add(ligne(texte("« " + devise + " »", OR)));
             String h = s(f, "histoire", "");
             if (!h.isEmpty()) corps.add(ligne(texte(h, PIERRE)));
         }
-        corps.add(ligne(texte("Pour la modifier : /fiche sur Discord.", PIERRE)));
+        corps.add(ornement());
+        corps.add(ligne(texte("Pour modifier ta fiche : /fiche sur Discord.", PIERRE)));
         JsonArray b = new JsonArray();
-        b.add(bouton("Rafraîchir", IVOIRE, "fiche_maj", null, 150));
-        return fenetre("Fiche de l'Atelier", corps, null, b, 1, true);
+        b.add(bouton("↻ Rafraîchir", IVOIRE, "fiche_maj", null, 150));
+        return fenetre("✎ Fiche de l'Atelier", corps, null, b, 1, true);
     }
 
     static JsonObject liste(JsonObject d, String cle, String titre, String vide, String boutonLabel, String formulaire, String couleur) {
         JsonArray corps = new JsonArray();
         JsonArray items = d != null && d.has(cle) ? d.getAsJsonArray(cle) : new JsonArray();
+        corps.add(ornement());
+        String icone = cle.equals("offres") ? "minecraft:emerald" : "minecraft:paper";
         if (items.isEmpty()) corps.add(ligne(texte(vide, PIERRE)));
         for (JsonElement e : items) {
             JsonObject a = e.getAsJsonObject();
-            corps.add(ligne(assembler(texteGras(s(a, "titre", "?"), couleur), texte("  — " + s(a, "auteur", "?"), PIERRE))));
             String c = s(a, "contenu", "");
-            if (!c.isEmpty()) corps.add(ligne(texte(c.length() > 160 ? c.substring(0, 157) + "…" : c, IVOIRE)));
+            corps.add(objet(icone, assembler(texteGras(s(a, "titre", "?"), couleur),
+                    texte("\npar " + s(a, "auteur", "?"), PIERRE),
+                    texte(c.isEmpty() ? "" : "\n" + (c.length() > 140 ? c.substring(0, 137) + "…" : c), IVOIRE))));
         }
+        corps.add(ornement());
         JsonArray b = new JsonArray();
         b.add(bouton(boutonLabel, couleur, formulaire, null, 200));
-        return fenetre(titre, corps, null, b, 1, true);
+        return fenetre((cle.equals("offres") ? "◈ " : "☰ ") + titre, corps, null, b, 1, true);
     }
 
     static JsonObject convocations(JsonObject d) {
         JsonArray corps = new JsonArray();
         JsonArray b = new JsonArray();
         JsonArray items = d != null && d.has("convocations") ? d.getAsJsonArray("convocations") : new JsonArray();
+        corps.add(ornement());
         if (items.isEmpty()) corps.add(ligne(texte("Aucune convocation à venir.", PIERRE)));
         for (JsonElement e : items) {
             JsonObject c = e.getAsJsonObject();
-            corps.add(ligne(assembler(texteGras(s(c, "titre", "?"), ARCANE), texte("  · " + s(c, "quand", ""), IVOIRE))));
-            corps.add(ligne(texte("Présents " + s(c, "oui", "0") + " · Peut-être " + s(c, "peut", "0")
-                    + " · Absents " + s(c, "non", "0"), PIERRE)));
+            corps.add(objet("minecraft:bell", assembler(texteGras(s(c, "titre", "?"), ARCANE),
+                    texte("\n" + s(c, "quand", ""), IVOIRE),
+                    texte("\nPrésents " + s(c, "oui", "0") + " · Peut-être " + s(c, "peut", "0")
+                            + " · Absents " + s(c, "non", "0"), PIERRE))));
             String id = s(c, "id", "0");
             b.add(bouton("Je viens : " + raccourcir(s(c, "titre", "?"), 18), ARCANE, "rsvp", id + ":oui", 150));
             b.add(bouton("Absent", PIERRE, "rsvp", id + ":non", 150));
         }
-        b.add(bouton("Convoquer l'Atelier", OR, "form_convocation", null, 150));
-        return fenetre("Convocations", corps, null, b, 2, true);
+        corps.add(ornement());
+        b.add(bouton("✦ Convoquer l'Atelier", OR, "form_convocation", null, 150));
+        return fenetre("△ Convocations", corps, null, b, 2, true);
+    }
+
+    static JsonObject vote(String question, String initiateur) {
+        JsonArray corps = new JsonArray();
+        corps.add(ornement());
+        corps.add(objet("minecraft:clock", assembler(texteGras(question, OR),
+                texte("\nProposé par " + initiateur + " · 60 secondes", PIERRE))));
+        corps.add(ornement());
+        JsonArray b = new JsonArray();
+        b.add(bouton("✔ Oui", OR, "vote", "oui", 120));
+        b.add(bouton("✘ Non", PIERRE, "vote", "non", 120));
+        JsonObject fen = fenetre("△ Vote de la Loge △", corps, null, b, 2, false);
+        return fen;
     }
 
     static JsonObject formulaire(String titre, JsonArray champs, String envoi, String couleur) {

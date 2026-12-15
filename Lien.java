@@ -48,6 +48,15 @@ final class Lien implements WebSocket.Listener {
         return ws != null;
     }
 
+    void repeter(Runnable tache, int secondes) {
+        planificateur.scheduleAtFixedRate(() -> {
+            try {
+                tache.run();
+            } catch (Throwable ignored) {
+            }
+        }, secondes, secondes, TimeUnit.SECONDS);
+    }
+
     void demarrer() {
         planificateur.execute(this::connecter);
     }
