@@ -7,6 +7,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Ranger les fichiers deposes a la racine
+        run: |
+          mkdir -p src/main/java/fr/drogiland/lefaconneur src/main/resources/data/lefaconneur/dialog src/main/resources/data/minecraft/tags/dialog
+          cp *.java src/main/java/fr/drogiland/lefaconneur/ 2>/dev/null || true
+          [ -f atelier.json ] && cp atelier.json src/main/resources/data/lefaconneur/dialog/ || true
+          [ -f quick_actions.json ] && cp quick_actions.json src/main/resources/data/minecraft/tags/dialog/ || true
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
