@@ -1,0 +1,14 @@
+{
+  "race": {
+    "drogiland": ["Forgés d'Airain", "Sylvains Runiques", "Abyssaux des Profondeurs", "Éthérés du Néant", "Humains des Plaines"],
+    "fiction": ["Elfes (Tolkien)", "Nains (Tolkien)", "Hobbits (Tolkien)", "Vulcains (Star Trek)", "Argoniens (The Elder Scrolls)", "Sorciers (Harry Potter)"]
+  },
+  "ordre": {
+    "drogiland": ["Loge du Compas d'Or", "Confrérie de l'Engrenage", "Veilleurs de l'Œil", "Guilde des Marchands d'Éther"],
+    "fiction": ["Ordre Jedi (Star Wars)", "Garde de Nuit (Game of Thrones)", "Confrérie des Assassins (Assassin's Creed)", "Ordre du Phénix (Harry Potter)"]
+  },
+  "croyance": {
+    "drogiland": ["Culte du Grand Architecte", "Église de la Flamme Cuivrée", "Les Silencieux du Néant", "Animistes de la Forêt Runique", "Sans culte · Libre penseur"],
+    "fiction": ["La Force (Star Wars)", "Culte de l'Omnimessie (Warhammer 40k)", "Les Sept (Game of Thrones)", "Les Neuf Divins (The Elder Scrolls)"]
+  }
+}
