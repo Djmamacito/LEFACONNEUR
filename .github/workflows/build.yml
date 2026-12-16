@@ -7,12 +7,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Ranger les fichiers deposes a la racine
+      - name: Ranger les fichiers envoyés à la racine
         run: |
-          mkdir -p src/main/java/fr/drogiland/lefaconneur src/main/resources/data/lefaconneur/dialog src/main/resources/data/minecraft/tags/dialog
-          cp *.java src/main/java/fr/drogiland/lefaconneur/ 2>/dev/null || true
-          [ -f atelier.json ] && cp atelier.json src/main/resources/data/lefaconneur/dialog/ || true
-          [ -f quick_actions.json ] && cp quick_actions.json src/main/resources/data/minecraft/tags/dialog/ || true
+          D=src/main/java/fr/drogiland/lefaconneur
+          mkdir -p $D src/main/resources/data/lefaconneur/dialog src/main/resources/data/minecraft/tags/dialog
+          for f in *.java; do [ -f "$f" ] && cp -f "$f" $D/; done
+          [ -f atelier.json ] && cp -f atelier.json src/main/resources/data/lefaconneur/dialog/ || true
+          [ -f quick_actions.json ] && cp -f quick_actions.json src/main/resources/data/minecraft/tags/dialog/ || true
+          if [ -f ressources.zip ]; then unzip -o ressources.zip -d src/main/resources; fi
+          sed -i 's/^mod_version=.*/mod_version=3.4.0/' gradle.properties
+          ls -R src/main/resources | head -60
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
