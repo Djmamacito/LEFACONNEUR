@@ -295,7 +295,7 @@ public final class LeFaconneur {
 
     private static void clicTele(PlayerInteractEvent.EntityInteract event) {
         if (event.getHand() != InteractionHand.MAIN_HAND || !(event.getEntity() instanceof ServerPlayer joueur)) return;
-        Television.Poste t = Television.trouver(event.getTarget().getTags());
+        Television.Poste t = Television.trouver(event.getTarget().entityTags());
         if (t == null) return;
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);
@@ -305,7 +305,7 @@ public final class LeFaconneur {
 
     private static void coupTele(AttackEntityEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer joueur)) return;
-        Television.Poste t = Television.trouver(event.getTarget().getTags());
+        Television.Poste t = Television.trouver(event.getTarget().entityTags());
         if (t == null) return;
         event.setCanceled(true);
         if (joueur.isShiftKeyDown()) Television.retirer(joueur, t);

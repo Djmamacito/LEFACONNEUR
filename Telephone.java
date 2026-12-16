@@ -383,8 +383,8 @@ final class Telephone {
         int nonLus = r != null && r.has("non_lus") ? r.get("non_lus").getAsInt() : 0;
         String heure = LocalTime.now(PARIS).toString().substring(0, 5);
         var monde = LeFaconneur.serveur.overworld();
-        long jour = monde.getDayTime() / 24000L + 1;
-        long tic = monde.getDayTime() % 24000L;
+        long jour = monde.getOverworldClockTime() / 24000L + 1;
+        long tic = monde.getOverworldClockTime() % 24000L;
         String moment = tic < 1000 ? "☼ Aube" : tic < 12000 ? "☀ Jour" : tic < 13000 ? "☾ Crépuscule" : "★ Nuit";
         String meteo = monde.isThundering() ? "⛈ Orage" : monde.isRaining() ? "☂ Pluie" : "Ciel clair";
         JsonObject d = Menus.DONNEES.get(cle(p));
