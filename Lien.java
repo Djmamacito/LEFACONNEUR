@@ -106,10 +106,16 @@ final class Lien implements WebSocket.Listener {
                 });
     }
 
+    private final java.util.concurrent.atomic.AtomicBoolean reconnexionPrevue = new java.util.concurrent.atomic.AtomicBoolean();
+
+    /** Une seule reconnexion a la fois, meme si onError et onClose arrivent tous les deux. */
     private void replanifier() {
         ws = null;
-        if (!actif) return;
-        planificateur.schedule(this::connecter, attente, TimeUnit.SECONDS);
+        if (!actif || !reconnexionPrevue.compareAndSet(false, true)) return;
+        planificateur.schedule(() -> {
+            reconnexionPrevue.set(false);
+            connecter();
+        }, attente, TimeUnit.SECONDS);
         attente = Math.min(attente * 2, 60);
     }
 

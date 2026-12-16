@@ -1,0 +1,31 @@
+name: Compiler le mod
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ranger les fichiers envoyés à la racine
+        run: |
+          D=src/main/java/fr/drogiland/lefaconneur
+          mkdir -p $D src/main/resources/data/lefaconneur/dialog src/main/resources/data/minecraft/tags/dialog
+          for f in *.java; do [ -f "$f" ] && cp -f "$f" $D/; done
+          [ -f atelier.json ] && cp -f atelier.json src/main/resources/data/lefaconneur/dialog/ || true
+          [ -f quick_actions.json ] && cp -f quick_actions.json src/main/resources/data/minecraft/tags/dialog/ || true
+          if [ -f ressources.zip ]; then unzip -o ressources.zip -d src/main/resources; fi
+          sed -i 's/^mod_version=.*/mod_version=3.4.0/' gradle.properties
+          ls -R src/main/resources | head -60
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.2.1
+      - run: gradle build --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lefaconneur-mod
+          path: build/libs/*.jar

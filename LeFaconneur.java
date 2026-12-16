@@ -16,13 +16,13 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.CustomData;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.ServerChatEvent;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
+import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.CustomClickActionEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
@@ -37,8 +37,8 @@ public final class LeFaconneur {
     public static final Logger LOG = LogUtils.getLogger();
     private static final String CLE_GRIMOIRE = "lefaconneur_grimoire";
 
-    private static MinecraftServer serveur;
-    private static Lien lien;
+    static MinecraftServer serveur;
+    static Lien lien;
     private static Dimensions dimensions;
     /** Fenetre a ouvrir quand la reponse du bot arrive (cle : pseudo en minuscules). */
     private static final Map<String, String> EN_ATTENTE = new ConcurrentHashMap<>();
@@ -55,11 +55,21 @@ public final class LeFaconneur {
         NeoForge.EVENT_BUS.addListener(LeFaconneur::clicMenu);
         NeoForge.EVENT_BUS.addListener(LeFaconneur::clicGrimoire);
         NeoForge.EVENT_BUS.addListener(LeFaconneur::clicJoueur);
+        NeoForge.EVENT_BUS.addListener(LeFaconneur::clicBloc);
+        NeoForge.EVENT_BUS.addListener(LeFaconneur::clicTele);
+        NeoForge.EVENT_BUS.addListener(LeFaconneur::coupTele);
+        NeoForge.EVENT_BUS.addListener(LeFaconneur::objetsALaMort);
+        NeoForge.EVENT_BUS.addListener(LeFaconneur::objetsAuRetour);
     }
 
     // --- Cycle de vie ---------------------------------------------------------------
     private static void auDemarrage(ServerStartedEvent event) {
         serveur = event.getServer();
+        Television.charger();
+        Television.ambiance();
+        Telephone.chargerSucces();
+        Appels.charger();
+        Coffre.charger();
         Reglages reglages = Reglages.charger();
         dimensions = new Dimensions();
         if (reglages.secret.isBlank()) {
@@ -70,6 +80,7 @@ public final class LeFaconneur {
         lien.demarrer();
         envoyer("server_start", null, null);
         lien.repeter(() -> serveur.execute(LeFaconneur::envoyerStatut), 60);
+        lien.repeter(() -> envoyer("tv_request", null, null), 30);
         Quetes.brancher(
                 (joueur, infos) -> envoyer("quest", joueur, json -> {
                     json.addProperty("quest", infos[0]);
@@ -87,14 +98,24 @@ public final class LeFaconneur {
 
     // --- Evenements relayes vers Discord ---------------------------------------------
     private static void auChat(ServerChatEvent event) {
+        if (Appels.chatEnLigne(event.getPlayer(), event.getRawText())) {
+            event.setCanceled(true);
+            return;
+        }
+        Television.salon(event.getPlayer().getName().getString(), event.getRawText(), false);
         envoyer("chat", event.getPlayer(), json -> json.addProperty("message", event.getRawText()));
     }
 
     private static void aLaConnexion(PlayerEvent.PlayerLoggedInEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer joueur)) return;
         envoyer("join", joueur, null);
+        Telephone.connexion(joueur);
+        if (dimensions != null && dimensions.premiereVisite(joueur.getStringUUID(), "lefaconneur:telephone_offert")) {
+            Telephone.donnerTelephone(joueur);
+            joueur.sendSystemMessage(Charte.murmure("Reçois le Téléphone de la Loge : clic droit pour l'allumer. Le Fil, les appels et toutes les applis de l'Atelier y sont."));
+        }
         if (dimensions != null && dimensions.premiereVisite(joueur.getStringUUID(), "lefaconneur:grimoire_offert")) {
-            joueur.addItem(grimoire());
+            donnerGrimoire(joueur);
             joueur.sendSystemMessage(Charte.murmure("Frère, Sœur, reçois le Grimoire de l'Atelier. Clic droit pour l'ouvrir, ou /atelier."));
         }
     }
@@ -103,7 +124,31 @@ public final class LeFaconneur {
         if (event.getEntity() instanceof ServerPlayer joueur) {
             envoyer("leave", joueur, null);
             EN_ATTENTE.remove(cle(joueur));
+            Telephone.deconnexion(joueur);
         }
+    }
+
+    // --- Telephone et Grimoire lies a l'ame : gardes a la mort, rendus a la reapparition ----------
+    private static final Map<String, List<ItemStack>> GARDES = new ConcurrentHashMap<>();
+
+    private static void objetsALaMort(net.neoforged.neoforge.event.entity.living.LivingDropsEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer joueur)) return;
+        List<ItemStack> gardes = new java.util.ArrayList<>();
+        event.getDrops().removeIf(e -> {
+            String o = objet(e.getItem());
+            boolean lie = o.equals("telephone") || o.equals("grimoire") || estGrimoire(e.getItem());
+            if (lie) gardes.add(e.getItem().copy());
+            return lie;
+        });
+        if (!gardes.isEmpty()) GARDES.put(cle(joueur), gardes);
+    }
+
+    private static void objetsAuRetour(PlayerEvent.PlayerRespawnEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer joueur)) return;
+        List<ItemStack> gardes = GARDES.remove(cle(joueur));
+        if (gardes == null) return;
+        for (ItemStack st : gardes) if (!joueur.getInventory().add(st)) joueur.drop(st, false);
+        joueur.sendSystemMessage(Charte.murmure("Ton téléphone et ton Grimoire t'ont suivi au-delà de la mort."));
     }
 
     private static void aLaMort(LivingDeathEvent event) {
@@ -123,11 +168,44 @@ public final class LeFaconneur {
 
     // --- Commande /atelier et Grimoire ------------------------------------------------
     private static void commandes(RegisterCommandsEvent event) {
+        event.getDispatcher().register(Commands.literal("tel").executes(ctx -> {
+            Telephone.allumer(ctx.getSource().getPlayerOrException());
+            return Command.SINGLE_SUCCESS;
+        }));
         event.getDispatcher().register(Commands.literal("atelier")
                 .executes(ctx -> {
-                    demander(ctx.getSource().getPlayerOrException(), "menu");
+                    ouvrirGrimoire(ctx.getSource().getPlayerOrException());
                     return Command.SINGLE_SUCCESS;
                 })
+                .then(Commands.literal("telephone").executes(ctx -> {
+                    ServerPlayer j = ctx.getSource().getPlayerOrException();
+                    if (attendreObjet(j)) Telephone.donnerTelephone(j);
+                    return Command.SINGLE_SUCCESS;
+                }))
+                .then(Commands.literal("tel").executes(ctx -> {
+                    Telephone.allumer(ctx.getSource().getPlayerOrException());
+                    return Command.SINGLE_SUCCESS;
+                }))
+                .then(Commands.literal("decrocher").executes(ctx -> {
+                    Appels.decrocher(ctx.getSource().getPlayerOrException());
+                    return Command.SINGLE_SUCCESS;
+                }))
+                .then(Commands.literal("refuser").executes(ctx -> {
+                    Appels.refuser(ctx.getSource().getPlayerOrException());
+                    return Command.SINGLE_SUCCESS;
+                }))
+                .then(Commands.literal("repondre").executes(ctx -> {
+                    Telephone.action(ctx.getSource().getPlayerOrException(), "reponse_discord_form", null);
+                    return Command.SINGLE_SUCCESS;
+                }))
+                .then(Commands.literal("messages").executes(ctx -> {
+                    Telephone.action(ctx.getSource().getPlayerOrException(), "app_sms", null);
+                    return Command.SINGLE_SUCCESS;
+                }))
+                .then(Commands.literal("raccrocher").executes(ctx -> {
+                    Appels.raccrocher(ctx.getSource().getPlayerOrException());
+                    return Command.SINGLE_SUCCESS;
+                }))
                 .then(Commands.literal("lier").executes(ctx -> {
                     ServerPlayer joueur = ctx.getSource().getPlayerOrException();
                     if (lien == null || !lien.estRelie()) {
@@ -153,19 +231,31 @@ public final class LeFaconneur {
                         .then(Commands.literal("nuit").executes(ctx -> lancerVote(ctx.getSource().getPlayerOrException(), "nuit")))
                         .then(Commands.literal("meteo").executes(ctx -> lancerVote(ctx.getSource().getPlayerOrException(), "meteo"))))
                 .then(Commands.literal("grimoire").executes(ctx -> {
-                    ctx.getSource().getPlayerOrException().addItem(grimoire());
+                    ServerPlayer j = ctx.getSource().getPlayerOrException();
+                    if (attendreObjet(j)) donnerGrimoire(j);
                     return Command.SINGLE_SUCCESS;
                 })));
     }
 
-    static ItemStack grimoire() {
-        ItemStack livre = new ItemStack(Items.BOOK);
-        livre.set(DataComponents.ITEM_NAME, Charte.t("Grimoire de l'Atelier", Charte.OR));
-        livre.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
-        CompoundTag tag = new CompoundTag();
-        tag.putBoolean(CLE_GRIMOIRE, true);
-        livre.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
-        return livre;
+    private static final Map<String, Long> DERNIER_OBJET = new ConcurrentHashMap<>();
+
+    /** Un telephone ou un Grimoire de remplacement toutes les 10 minutes au plus (anti-duplication). */
+    private static boolean attendreObjet(ServerPlayer j) {
+        long maintenant = System.currentTimeMillis();
+        Long avant = DERNIER_OBJET.get(cle(j));
+        if (avant != null && maintenant - avant < 600_000) {
+            j.sendSystemMessage(Charte.alerte("Un nouvel exemplaire toutes les 10 minutes. Ils te suivent déjà à la mort."));
+            return false;
+        }
+        DERNIER_OBJET.put(cle(j), maintenant);
+        return true;
+    }
+
+    static void donnerGrimoire(ServerPlayer joueur) {
+        executer("give " + joueur.getName().getString() + " " + Telephone.objetCommande("grimoire", "Grimoire de l'Atelier",
+                "Clic droit : ta fiche, les annonces, le Marché", "et les convocations de l'Atelier") .replace(
+                "custom_data={lefaconneur_objet:\"grimoire\"}", "custom_data={lefaconneur_objet:\"grimoire\",lefaconneur_grimoire:1b},"
+                        + "enchantment_glint_override=true"));
     }
 
     private static boolean estGrimoire(ItemStack stack) {
@@ -173,16 +263,72 @@ public final class LeFaconneur {
         return data != null && data.copyTag().contains(CLE_GRIMOIRE);
     }
 
+    static String objet(ItemStack stack) {
+        CustomData data = stack.get(DataComponents.CUSTOM_DATA);
+        return data == null ? "" : data.copyTag().getStringOr("lefaconneur_objet", "");
+    }
+
     private static void clicGrimoire(PlayerInteractEvent.RightClickItem event) {
-        if (!estGrimoire(event.getItemStack())) return;
+        String o = objet(event.getItemStack());
+        if (!estGrimoire(event.getItemStack()) && !o.equals("telephone") && !o.equals("television")) return;
         event.setCanceled(true);
         event.setCancellationResult(InteractionResult.SUCCESS);
-        if (event.getEntity() instanceof ServerPlayer joueur) demander(joueur, "menu");
+        if (!(event.getEntity() instanceof ServerPlayer joueur)) return;
+        joueur.inventoryMenu.sendAllDataToRemote();
+        if (o.equals("television")) {
+            joueur.sendSystemMessage(Charte.murmure("Vise un mur et fais clic droit pour installer la télévision."));
+        } else if (o.equals("telephone")) {
+            Telephone.allumer(joueur);
+        } else {
+            ouvrirGrimoire(joueur);
+        }
+    }
+
+    private static void clicBloc(PlayerInteractEvent.RightClickBlock event) {
+        if (!objet(event.getItemStack()).equals("television")) return;
+        event.setCanceled(true);
+        event.setCancellationResult(InteractionResult.SUCCESS);
+        if (event.getEntity() instanceof ServerPlayer joueur && event.getHand() == InteractionHand.MAIN_HAND) {
+            if (Television.installer(joueur, event.getPos(), event.getFace())) event.getItemStack().shrink(1);
+        }
+    }
+
+    private static void clicTele(PlayerInteractEvent.EntityInteract event) {
+        if (event.getHand() != InteractionHand.MAIN_HAND || !(event.getEntity() instanceof ServerPlayer joueur)) return;
+        Television.Poste t = Television.trouver(event.getTarget().getTags());
+        if (t == null) return;
+        event.setCanceled(true);
+        event.setCancellationResult(InteractionResult.SUCCESS);
+        if (joueur.isShiftKeyDown()) Television.zoom(joueur, t);
+        else Television.zapper(joueur, t);
+    }
+
+    private static void coupTele(AttackEntityEvent event) {
+        if (!(event.getEntity() instanceof ServerPlayer joueur)) return;
+        Television.Poste t = Television.trouver(event.getTarget().getTags());
+        if (t == null) return;
+        event.setCanceled(true);
+        if (joueur.isShiftKeyDown()) Television.retirer(joueur, t);
+        else joueur.sendSystemMessage(Charte.murmure("Accroupi + coup pour retirer la télévision."));
     }
 
     // --- Menus ---------------------------------------------------------------------------
+    /** D'ou vient le joueur (grimoire ou telephone), pour que « Retour » le ramene au bon endroit. */
+    static final Map<String, String> ORIGINE = new ConcurrentHashMap<>();
+
+    static void ouvrirGrimoire(ServerPlayer joueur) {
+        ORIGINE.put(cle(joueur), "grimoire");
+        Telephone.bip(joueur, Telephone.images(joueur) ? "lefaconneur:ui.grimoire" : "minecraft:item.book.page_turn", 1.0);
+        executer("execute at " + joueur.getName().getString() + " run particle minecraft:enchant ~ ~1.6 ~ 0.5 0.4 0.5 0.6 30");
+        demander(joueur, "menu");
+    }
+
+    static void retour(ServerPlayer joueur) {
+        if ("telephone".equals(ORIGINE.get(cle(joueur)))) Telephone.action(joueur, "accueil", null);
+        else ouvrirGrimoire(joueur);
+    }
     /** Demande les donnees fraiches au bot, puis ouvre la fenetre voulue. */
-    private static void demander(ServerPlayer joueur, String vue) {
+    static void demander(ServerPlayer joueur, String vue) {
         if (lien != null && lien.estRelie()) {
             String k = cle(joueur);
             EN_ATTENTE.put(k, vue);
@@ -218,7 +364,7 @@ public final class LeFaconneur {
             json.addProperty("pour", joueur.getName().getString());
             lien.envoyer(json.toString());
         } else {
-            Menus.ouvrir(serveur, joueur, Menus.fiche(Menus.DONNEES.get(AUTRUI.get(k))));
+            Menus.ouvrir(serveur, joueur, Menus.fiche(Menus.DONNEES.get(AUTRUI.get(k)), false));
         }
     }
 
@@ -226,6 +372,7 @@ public final class LeFaconneur {
 
     // --- Votes en jeu ---------------------------------------------------------------------
     private static String voteType;
+    private static int voteNumero = 0;
     private static final java.util.Set<String> VOTE_OUI = ConcurrentHashMap.newKeySet();
     private static final java.util.Set<String> VOTE_NON = ConcurrentHashMap.newKeySet();
 
@@ -235,6 +382,7 @@ public final class LeFaconneur {
             return 0;
         }
         voteType = type;
+        Telephone.succes(initiateur.getName().getString(), "vote");
         VOTE_OUI.clear();
         VOTE_NON.clear();
         VOTE_OUI.add(cle(initiateur));
@@ -249,9 +397,12 @@ public final class LeFaconneur {
         }
         diffuser(Charte.annonce("Vote de la Loge", initiateur.getName().getString() + " propose : " + question)
                 .append(Charte.t(" (60 s, majorité des présents)", Charte.PIERRE)));
+        final int numero = ++voteNumero;
         verifierVote();
         java.util.concurrent.CompletableFuture.delayedExecutor(60, java.util.concurrent.TimeUnit.SECONDS)
-                .execute(() -> serveur.execute(() -> conclureVote(false)));
+                .execute(() -> serveur.execute(() -> {
+                    if (numero == voteNumero) conclureVote(adopteALaFin());
+                }));
         return Command.SINGLE_SUCCESS;
     }
 
@@ -268,6 +419,12 @@ public final class LeFaconneur {
         int total = serveur.getPlayerList().getPlayers().size();
         if (VOTE_OUI.size() * 2 > total) conclureVote(true);
         else if (VOTE_NON.size() * 2 >= total && total > 0) conclureVote(false);
+    }
+
+    /** A la fin du temps : adopte si plus de oui que de non, et au moins un tiers des presents a dit oui. */
+    private static boolean adopteALaFin() {
+        int total = serveur.getPlayerList().getPlayers().size();
+        return VOTE_OUI.size() > VOTE_NON.size() && VOTE_OUI.size() * 3 >= total;
     }
 
     private static void conclureVote(boolean adopte) {
@@ -288,7 +445,7 @@ public final class LeFaconneur {
 
     static void executer(String commande) {
         try {
-            serveur.getCommands().performPrefixedCommand(serveur.createCommandSourceStack(), commande);
+            serveur.getCommands().performPrefixedCommand(serveur.createCommandSourceStack().withSuppressedOutput(), commande);
         } catch (Exception e) {
             LOG.warn("[LeFaconneur] Commande impossible : {}", commande);
         }
@@ -297,7 +454,7 @@ public final class LeFaconneur {
     private static void ouvrirVue(ServerPlayer joueur, String vue) {
         JsonObject d = Menus.DONNEES.get(cle(joueur));
         JsonObject fenetre = switch (vue) {
-            case "fiche" -> Menus.fiche(d);
+            case "fiche" -> Menus.fiche(d, true);
             case "grimoire" -> Menus.liste(d, "annonces", "Le Grimoire", "Aucune annonce pour l'instant.",
                     "Sceller une annonce", "form_annonce", Menus.IVOIRE);
             case "marche" -> Menus.liste(d, "offres", "Le Marché", "Aucune offre pour l'instant.",
@@ -306,6 +463,16 @@ public final class LeFaconneur {
             default -> Menus.principal(d, enLigne(), lien != null && lien.estRelie());
         };
         Menus.ouvrir(serveur, joueur, fenetre);
+    }
+
+    static String santeServeur() {
+        long[] temps = serveur.getTickTimesNanos();
+        double moyenne = 0;
+        for (long t : temps) moyenne += t;
+        moyenne = temps.length == 0 ? 0 : moyenne / temps.length / 1_000_000.0;
+        double tps = Math.min(20.0, 1000.0 / Math.max(moyenne, 50.0));
+        String etat = tps >= 18 ? "stable" : tps >= 15 ? "ralenti" : "tremblant";
+        return etat + " · " + Math.round(tps * 10) / 10.0 + " TPS";
     }
 
     private static void envoyerStatut() {
@@ -338,10 +505,15 @@ public final class LeFaconneur {
         String action = event.getIdentifier().getPath();
         Tag payload = event.getPayload();
         serveur.execute(() -> {
+            if (Telephone.ACTIONS.contains(action)) {
+                Telephone.action(joueur, action, payload);
+                return;
+            }
             switch (action) {
-                case "menu" -> demander(joueur, "menu");
-                case "fiche_maj" -> demander(joueur, "fiche");
-                case "fiche", "grimoire", "marche", "convocations" -> ouvrirVue(joueur, action);
+                case "menu" -> ouvrirGrimoire(joueur);
+                case "retour" -> retour(joueur);
+                case "fiche", "grimoire", "marche", "convocations" -> demander(joueur, action);
+                case "chroniques" -> Telephone.action(joueur, "app_classement", null);
                 case "form_annonce" -> Menus.ouvrir(serveur, joueur,
                         Menus.formulaire("Sceller une annonce", Menus.champsAnnonce(), "annonce_envoi", Menus.OR));
                 case "form_offre" -> Menus.ouvrir(serveur, joueur,
@@ -385,7 +557,7 @@ public final class LeFaconneur {
         return joueur.getName().getString().toLowerCase(java.util.Locale.ROOT);
     }
 
-    private static void envoyer(String type, ServerPlayer joueur, java.util.function.Consumer<JsonObject> remplir) {
+    static void envoyer(String type, ServerPlayer joueur, java.util.function.Consumer<JsonObject> remplir) {
         if (lien == null) return;
         JsonObject json = new JsonObject();
         json.addProperty("type", type);
@@ -399,6 +571,7 @@ public final class LeFaconneur {
         if (serveur == null || !json.has("type")) return;
         String type = json.get("type").getAsString();
         serveur.execute(() -> {
+            if (Telephone.messageDuBot(type, json)) return;
             switch (type) {
                 case "discord_chat" -> diffuser(Charte.t("◈ ", Charte.BRONZE)
                         .append(Charte.t(Menus.s(json, "author", "?"), Charte.ARCANE))
@@ -424,7 +597,7 @@ public final class LeFaconneur {
                     String vue = EN_ATTENTE.remove(k);
                     ServerPlayer p = serveur.getPlayerList().getPlayerByName(pour);
                     if (vue == null || p == null) return;
-                    if (vue.equals("fiche_autre")) Menus.ouvrir(serveur, p, Menus.fiche(json));
+                    if (vue.equals("fiche_autre")) Menus.ouvrir(serveur, p, Menus.fiche(json, false));
                     else ouvrirVue(p, vue);
                 }
                 case "executer" -> executer(Menus.s(json, "command", ""));
