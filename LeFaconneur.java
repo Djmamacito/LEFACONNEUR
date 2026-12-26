@@ -43,7 +43,8 @@ public final class LeFaconneur {
     /** Fenetre a ouvrir quand la reponse du bot arrive (cle : pseudo en minuscules). */
     private static final Map<String, String> EN_ATTENTE = new ConcurrentHashMap<>();
 
-    public LeFaconneur() {
+    public LeFaconneur(net.neoforged.bus.api.IEventBus busMod) {
+        busMod.addListener(LeFaconneur::tachesDeConnexion);
         NeoForge.EVENT_BUS.addListener(LeFaconneur::auDemarrage);
         NeoForge.EVENT_BUS.addListener(LeFaconneur::aLArret);
         NeoForge.EVENT_BUS.addListener(LeFaconneur::auChat);
@@ -352,6 +353,19 @@ public final class LeFaconneur {
         event.setCancellationResult(InteractionResult.SUCCESS);
         if (joueur.isShiftKeyDown()) Television.zoom(joueur, t);
         else Television.zapper(joueur, t);
+    }
+
+    /**
+     * v3.8 : le pack est envoye pendant la phase de configuration (avant d'entrer dans le monde), comme le pack
+     * d'un serveur vanilla : le rechargement se fait sur l'ecran de chargement, sans textures corrompues en jeu.
+     */
+    private static void tachesDeConnexion(net.neoforged.neoforge.network.event.RegisterConfigurationTasksEvent event) {
+        String url = Telephone.packUrl();
+        if (url.isEmpty()) return;
+        event.register(new net.minecraft.server.network.config.ServerResourcePackConfigurationTask(
+                new MinecraftServer.ServerResourcePackInfo(Telephone.PACK_ID_PUBLIC, url, Telephone.packSha1(), false,
+                        Charte.t("△ Pack de la Loge", Charte.OR).append(Charte.t(" : téléphone, menus dessinés et animés. Recommandé.",
+                                Charte.IVOIRE)))));
     }
 
     private static void clicEtal(PlayerInteractEvent.EntityInteract event) {

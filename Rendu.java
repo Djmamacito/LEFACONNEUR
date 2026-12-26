@@ -18,7 +18,13 @@ import net.minecraft.world.item.Items;
 final class Rendu {
     private Rendu() {}
 
+    private record Carte(ItemStack icone, String nom, String sous, String couleur, java.util.function.Consumer<Ecran.Clic> action) {}
+
     static boolean dessiner(ServerPlayer p, JsonObject json) {
+        return dessiner(p, json, 0);
+    }
+
+    static boolean dessiner(ServerPlayer p, JsonObject json, int page) {
         if (!Telephone.images(p) || json.has("lf_dialogue") || json.has("lf_test")) return false;
         if (!"minecraft:multi_action".equals(Menus.s(json, "type", ""))) return false;
         if (json.has("inputs") && json.getAsJsonArray("inputs").size() > 0) return false;
@@ -36,7 +42,7 @@ final class Rendu {
 
         // Corps : texte libre (details) et entrees (tetes, icones-objets)
         List<String> lignes = new ArrayList<>();
-        List<ItemStack> entrees = new ArrayList<>();
+        List<Carte> cartes = new ArrayList<>();
         JsonArray body = json.has("body") ? json.getAsJsonArray("body") : new JsonArray();
         for (JsonElement el : body) {
             if (!el.isJsonObject()) continue;
@@ -50,10 +56,11 @@ final class Rendu {
                 JsonObject it = b.getAsJsonObject("item");
                 String id = Menus.s(it, "id", "");
                 if (id.equals("minecraft:player_head")) {
-                    entrees.add(Ecran.tete(pseudoDe(it), nom, Menus.OR, reste));
+                    cartes.add(new Carte(Ecran.tete(pseudoDe(it), nom, Menus.OR, reste), nom, reste, Menus.OR, null));
                 } else {
                     String g = cmd(it);
-                    entrees.add(Ecran.icone(p, g != null && Glyphes.index(g) >= 0 ? g : icone, nom, Menus.IVOIRE, reste));
+                    cartes.add(new Carte(Ecran.icone(p, g != null && Glyphes.index(g) >= 0 ? g : icone, nom, Menus.IVOIRE, reste),
+                            nom, reste, Menus.IVOIRE, null));
                 }
             } else {
                 String t = texte(b.get("contents")).trim();
@@ -63,22 +70,7 @@ final class Rendu {
         int longueur = String.join(" ", lignes).length();
         if (longueur > 900 && actions.size() <= 2) return false; // page de lecture : la fenetre est plus lisible
 
-        Ecran e = Ecran.nouveau().titre(p, Apps.fondListe(p), "  " + Menus.raccourcir(titre, 26)).bandeau(icone);
-        String entete = lignes.isEmpty() ? "" : lignes.get(0);
-        e.poser(0, Ecran.icone(p, icone, titre, Menus.OR, entete), null);
-        if (lignes.size() > 1 || longueur > 60) {
-            e.poser(8, Ecran.controle(p, "info", Items.BOOK, "📜 Détails", Menus.IVOIRE,
-                    String.join("\n", lignes.subList(Math.min(1, lignes.size()), lignes.size())).isEmpty()
-                            ? entete : String.join("\n", lignes.subList(1, lignes.size()))), null);
-        }
-        int c = 9;
-        for (ItemStack st : entrees) {
-            if (c >= 36) break;
-            e.poser(c++, st, null);
-        }
-        if (c > 9) c = ((c - 1) / 9 + 1) * 9; // les boutons commencent sur une nouvelle rangee
         for (JsonElement el : actions) {
-            if (c >= 45) break;
             JsonObject b = el.getAsJsonObject();
             JsonObject a = b.has("action") ? b.getAsJsonObject("action") : null;
             if (a == null) continue;
@@ -90,9 +82,44 @@ final class Rendu {
             String couleur = couleur(b.get("label"));
             String aide = b.has("tooltip") ? texte(b.get("tooltip")) : "";
             String g = glyphe(act, label, icone);
-            e.poser(c++, Ecran.controle(p, g, repli(g), label, couleur, aide),
-                    clic -> LeFaconneur.executerAction(clic.joueur(), act, charge == null ? null : StringTag.valueOf(charge)));
+            cartes.add(new Carte(Ecran.controle(p, g, repli(g), label, couleur, aide), label, aide, couleur,
+                    clic -> LeFaconneur.executerAction(clic.joueur(), act, charge == null ? null : StringTag.valueOf(charge))));
         }
+        boolean desc = !lignes.isEmpty();
+        int premiere = desc ? 2 : 1;
+        boolean deux = cartes.stream().allMatch(ca -> Ecran.filtrer(ca.nom(), 99).length() <= 9);
+        int parPage = (5 - premiere) * (deux ? 2 : 1);
+        int pages = Math.max(1, (cartes.size() + parPage - 1) / parPage);
+        int pg = Math.max(0, Math.min(page, pages - 1));
+
+        Ecran e = Ecran.nouveau().titre(p, Apps.fondListe(p), "  " + Menus.raccourcir(titre, 24)
+                + (pages > 1 ? " · " + (pg + 1) + "/" + pages : "")).bandeau(icone);
+        String entete = lignes.isEmpty() ? "" : lignes.get(0);
+        e.poser(0, Ecran.icone(p, icone, titre, Menus.OR, entete), null);
+        if (lignes.size() > 1 || longueur > 52) {
+            e.poser(8, Ecran.controle(p, "info", Items.BOOK, "📜 Détails", Menus.IVOIRE, String.join("\n", lignes)), null);
+        }
+        if (desc) {
+            String tout = String.join(" · ", lignes).replace("\n", " ");
+            e.texte(2, 1, 0, tout, "#EDE6D6", 26);
+            if (tout.length() > 26) e.texte(2, 1, 1, tout.substring(Math.min(tout.length(), 25)), "#A39BAE", 26);
+        }
+        for (int k = 0; k < parPage && pg * parPage + k < cartes.size(); k++) {
+            Carte ca = cartes.get(pg * parPage + k);
+            int rang = premiere + (deux ? k / 2 : k);
+            int col = !deux || k % 2 == 0 ? 0 : 5;
+            int fin = deux ? col + 3 : 8;
+            int large = deux ? 9 : 25;
+            int base = rang * 9 + col;
+            e.poser(base, ca.icone(), ca.action());
+            if (ca.action() != null) e.zone(base + 1, rang * 9 + fin, ca.icone(), ca.action());
+            e.texte(18 * (col + 1) + 1, rang, 0, ca.nom(), ca.couleur(), large);
+            if (!ca.sous().isBlank()) e.texte(18 * (col + 1) + 1, rang, 1, ca.sous(), "#A39BAE", large);
+        }
+        if (pg > 0) e.poser(46, Ecran.controle(p, "precedent", Items.ARROW, "◁ Page " + pg, Menus.IVOIRE),
+                c -> dessiner(c.joueur(), json, pg - 1));
+        if (pg < pages - 1) e.poser(52, Ecran.controle(p, "suivant", Items.ARROW, "Page " + (pg + 2) + " ▷", Menus.IVOIRE),
+                c -> dessiner(c.joueur(), json, pg + 1));
         // Retour (action de sortie de la fenetre) et fermeture
         String retour = "retour";
         if (json.has("exit_action") && json.getAsJsonObject("exit_action").has("action")) {

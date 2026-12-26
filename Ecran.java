@@ -116,9 +116,52 @@ final class Ecran {
         return this;
     }
 
-    /** Titre final : fond dessine, puis chaque icone a sa case, puis les pastilles, puis le texte. */
+    // --- Calque de texte (v3.8) : texte place sur n'importe quelle ligne des menus ----------------
+    /** Jeu de caracteres de la police du pack (meme ordre que polices.JEU_TEXTE). */
+    static final String JEU = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~"
+            + "àâäçéèêëîïôöùûüÿœæÀÂÇÉÈÊËÎÏÔÖÙÛÜŒ€◈•·→←↑↓✦…«»’✔✕♥☆★✆✉⏰";
+
+    private record Txt(int x, int rang, int style, String s, int couleur) {}
+
+    private final List<Txt> textes = new ArrayList<>();
+    private int presse = -1;
+
+    static String filtrer(String s, int max) {
+        StringBuilder sb = new StringBuilder();
+        s.codePoints().forEach(cp -> {
+            String c = new String(Character.toChars(cp));
+            if (cp == 0x2014 || cp == 0x2013) c = "-";
+            sb.append(JEU.contains(c) && c.length() == 1 ? c : (Character.isWhitespace(cp) ? " " : ""));
+        });
+        String r = sb.toString().trim();
+        return r.length() > max ? r.substring(0, Math.max(0, max - 1)) + "…" : r;
+    }
+
+    /**
+     * Texte libre : x en pixels depuis le bord gauche de la grille (case c = 18 * c), rangee 0 a 5,
+     * style 0 = petit en haut de la rangee, 1 = petit en bas, 2 = grand.
+     */
+    Ecran texte(int x, int rang, int style, String s, String couleur, int max) {
+        String f = filtrer(s, max);
+        if (!f.isEmpty()) textes.add(new Txt(x, rang, style, f, Integer.parseInt(couleur.substring(1), 16)));
+        return this;
+    }
+
+    Ecran viderTextes() {
+        textes.clear();
+        return this;
+    }
+
+    private static Style police(String nom) {
+        return Style.EMPTY.withFont(new net.minecraft.network.chat.FontDescription.Resource(
+                Identifier.fromNamespaceAndPath("lefaconneur", nom))).withColor(0xFFFFFF);
+    }
+
+    /** Titre final, en calques : fond, bandeau, icones (glissent a l'ouverture), textes, pastilles, puis le titre. */
     private Component composer() {
         if (!images || fond == null) return titre;
+        Style gui = police("gui");
+        MutableComponent t = Component.empty();
         StringBuilder sb = new StringBuilder("\uF001").append(fond).append("\uF002");
         int image = revele;
         if (bandeau != null && image >= 0) {
@@ -128,19 +171,26 @@ final class Ecran {
         for (int i = 0; i < 54; i++) {
             int idx = Glyphes.index(glyphe(objets.get(i)));
             if (idx < 0 || i / 9 > image) continue;
-            // calque anime : chaque rangee glisse depuis la droite
             int glisse = image >= 99 ? 0 : Math.max(0, i / 9 + 2 - image) * 6;
             int dx = 18 * (i % 9) + glisse;
-            sb.append(Glyphes.decale(dx)).append(Glyphes.icone(i / 9, idx)).append(Glyphes.decale(-(dx + 17)));
+            char g = i == presse ? (char) (0xEA00 + (i / 9) * 0x40 + idx) : Glyphes.icone(i / 9, idx);
+            sb.append(Glyphes.decale(dx)).append(g).append(Glyphes.decale(-(dx + 17)));
         }
         if (revele >= 99) for (var en : pastilles.entrySet()) {
             int i = en.getKey();
             int dx = 18 * (i % 9) + 9;
             sb.append(Glyphes.decale(dx)).append(Glyphes.badge(i / 9, en.getValue())).append(Glyphes.decale(-(dx + 11)));
         }
-        MutableComponent t = Component.literal(sb.toString())
-                .withStyle(Style.EMPTY.withFont(new net.minecraft.network.chat.FontDescription.Resource(
-                        Identifier.fromNamespaceAndPath("lefaconneur", "gui"))).withColor(0xFFFFFF));
+        t.append(Component.literal(sb.toString()).withStyle(gui));
+        for (Txt x : textes) {
+            if (x.rang() > image) continue;
+            int adv = x.style() == 2 ? 9 : 6;
+            String f = x.style() == 2 ? "g" + x.rang() : "t" + x.rang() + (x.style() == 0 ? "a" : "b");
+            int dx = x.x() + (image >= 99 ? 0 : Math.max(0, x.rang() + 2 - image) * 6);
+            t.append(Component.literal(Glyphes.decale(dx)).withStyle(gui));
+            t.append(Component.literal(x.s()).withStyle(police(f).withColor(x.couleur())));
+            t.append(Component.literal(Glyphes.decale(-(dx + x.s().codePointCount(0, x.s().length()) * adv))).withStyle(gui));
+        }
         t.append(Component.literal(texteTitre).withStyle(Style.EMPTY.withColor(0xEDE6D6)));
         return t;
     }
@@ -157,6 +207,17 @@ final class Ecran {
         if (case_ < 0 || case_ >= 54) return this;
         objets.set(case_, objet);
         if (action != null) actions.put(case_, action);
+        return this;
+    }
+
+    /** Zone cliquable de plusieurs cases (carte, bouton large) : cases invisibles avec la meme infobulle. */
+    Ecran zone(int de, int a, ItemStack infobulle, Consumer<Clic> action) {
+        for (int c = de; c <= a; c++) {
+            ItemStack st = infobulle.copy();
+            if (images || c != de) st.set(DataComponents.ITEM_MODEL, Identifier.fromNamespaceAndPath("minecraft", "air"));
+            st.remove(DataComponents.CUSTOM_DATA);
+            poser(c, st, action);
+        }
         return this;
     }
 
@@ -206,6 +267,17 @@ final class Ecran {
             Consumer<Clic> a = ecran.actions.get(case_);
             if (a == null) return;
             boolean maj = entree == ContainerInput.QUICK_MOVE;
+            if (ecran.images && Glyphes.index(glyphe(ecran.objets.get(case_))) >= 0) {
+                ecran.presse = case_;
+                ecran.retitrer();
+                Telephone.plus_tard(120, () -> {
+                    if (ecran.presse == case_) {
+                        ecran.presse = -1;
+                        ecran.retitrer();
+                    }
+                });
+            }
+            Telephone.bip(sp, "minecraft:ui.button.click", 1.5);
             LeFaconneur.serveur.execute(() -> {
                 try {
                     a.accept(new Clic(sp, bouton == 1, maj));

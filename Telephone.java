@@ -46,6 +46,15 @@ final class Telephone {
     static final Map<String, JsonObject> CONTENUS = new ConcurrentHashMap<>();
     static volatile JsonObject tv = new JsonObject();
 
+    static String packUrl() {
+        return packUrl;
+    }
+
+    static String packSha1() {
+        return packSha1;
+    }
+
+    static final UUID PACK_ID_PUBLIC = UUID.nameUUIDFromBytes("lefaconneur:pack".getBytes(StandardCharsets.UTF_8));
     private static final UUID PACK_ID = UUID.nameUUIDFromBytes("lefaconneur:pack".getBytes(StandardCharsets.UTF_8));
     private static volatile String packUrl = "";
     private static volatile String packSha1 = "";
@@ -70,7 +79,7 @@ final class Telephone {
     }
 
     /** Depuis la 3.5 le pack n'est plus impose : on refait passer l'epreuve de l'Oeil a tout le monde une fois. */
-    static final int EPREUVE = 36;
+    static final int EPREUVE = 38;
 
     private static Map<String, Prefs> prefs = new HashMap<>();
 
@@ -419,7 +428,7 @@ final class Telephone {
             ecrireJson(SUCCES_FICHIER, succesEnAttente);
         }
         Coffre.connexion(p);
-        plus_tard(4000, () -> proposerPack(p, false));
+        // v3.8 : le pack est propose pendant la connexion (ecran de chargement) ; plus de message ici
         plus_tard(6000, () -> {
             if (Coffre.disponible(p)) {
                 p.sendSystemMessage(Charte.t("🎁 ", Charte.OR).append(Charte.t("Le Coffre de la Loge t'attend dans ton téléphone.", Charte.IVOIRE)));
@@ -473,7 +482,7 @@ final class Telephone {
         JsonArray corps = new JsonArray();
         corps.add(Menus.ligne(Menus.texte("Avant d'allumer ton téléphone, l'épreuve de l'Œil :", Menus.IVOIRE)));
         JsonObject sceau = new JsonObject();
-        sceau.addProperty("text", "\uE030" + "\n ".repeat(5));
+        sceau.addProperty("text", "\uE4F8" + "\n ".repeat(5)); // sonde : n'existe que dans le pack 3.8
         sceau.addProperty("font", "lefaconneur:ui");
         sceau.addProperty("color", "#FFFFFF");
         corps.add(Menus.ligne(sceau));

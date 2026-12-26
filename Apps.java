@@ -414,51 +414,61 @@ final class Apps {
         return fen;
     }
 
-    // --- Banque dessinee (v3.6) : depots et retraits en un clic, virements au cadran ---------------
+    // --- Banque dessinee (v3.8) : solde en grand, puces de montant, virements par tete, releve ---------
+    private static final Map<String, Integer> SOLDE_AFFICHE = new ConcurrentHashMap<>();
+
     static void banqueEcran(ServerPlayer p) {
         JsonObject d = BANQUE.get(Telephone.cle(p));
         String unite = d != null ? Menus.s(d, "unite", "écus") : "écus";
-        String solde = d != null ? Menus.s(d, "solde", "0") : "…";
-        int poche = compter(p);
-        Ecran e = Ecran.nouveau().titre(p, fondListe(p), "  ◈ Banque · " + solde + " " + unite).bandeau("banque");
-        List<String> mv = new java.util.ArrayList<>();
-        if (d != null && d.has("mouvements")) for (JsonElement el : d.getAsJsonArray("mouvements")) {
-            JsonObject m = el.getAsJsonObject();
-            mv.add(Menus.s(m, "texte", "") + " · " + Menus.s(m, "quand", ""));
+        int solde = -1;
+        try {
+            if (d != null) solde = Integer.parseInt(Menus.s(d, "solde", "0"));
+        } catch (NumberFormatException ignored) {
         }
-        e.poser(0, Ecran.icone(p, "banque", "◈ " + solde + " " + unite, Menus.OR, "Ton compte à la Banque de la Loge.",
-                "1 émeraude déposée = 1 " + unite.replaceAll("s$", "") + ".", "Émeraudes en poche : " + poche), null);
+        int poche = compter(p);
+        Ecran e = Ecran.nouveau().titre(p, fondListe(p), "  ◈ Banque de la Loge").bandeau("banque");
+        e.poser(0, Ecran.icone(p, "banque", "Banque de la Loge", Menus.OR, "1 émeraude déposée = 1 " + unite.replaceAll("s$", "")), null);
         e.action(8, Ecran.icone(p, "marche", "◈ Le Marché", Menus.IVOIRE, "Dépense tes écus : objets des joueurs"), "app_marche", null);
-        // Depot : rangee 1
-        e.poser(9, Ecran.controle(p, "pack", Items.HOPPER, "⬇ Déposer", "#7BD88F", "Clique un montant : les émeraudes", "de ton inventaire partent à la Banque."), null);
+        // rangee 1 : solde en grand + poche
+        String texteSolde = solde < 0 ? "Banque fermée" : solde + " " + unite;
+        e.texte(2, 1, 2, texteSolde, solde < 0 ? "#E07A7A" : "#F3DDA0", 17);
+        e.texte(110, 1, 0, "En poche", "#A39BAE", 9);
+        e.texte(110, 1, 1, poche + " émeraude" + (poche > 1 ? "s" : ""), "#7BD88F", 9);
+        // rangee 2 : deposer
+        e.texte(1, 2, 0, "DÉPOSER", "#7BD88F", 6);
+        e.texte(1, 2, 1, "→ banque", "#A39BAE", 6);
         int[] montants = {1, 8, 16, 32, 64};
-        for (int i = 0; i < montants.length; i++) {
-            int n = montants[i];
-            e.poser(10 + i, Ecran.pile(Items.EMERALD, n, "Déposer " + n, poche >= n ? "#7BD88F" : Menus.PIERRE,
-                    poche >= n ? "Clic : déposer " + n + " émeraude" + (n > 1 ? "s" : "") : "Pas assez d'émeraudes en poche"),
+        for (int k = 0; k < montants.length; k++) {
+            int n = montants[k];
+            e.poser(20 + k, Ecran.pile(Items.EMERALD, n, "Déposer " + n, poche >= n ? "#7BD88F" : Menus.PIERRE,
+                    poche >= n ? "Clic : " + n + " émeraude" + (n > 1 ? "s" : "") + " vers ton compte" : "Pas assez d'émeraudes en poche"),
                     c -> operation(c.joueur(), "banque_depot", n));
         }
-        e.poser(16, Ecran.pile(Items.EMERALD_BLOCK, Math.max(1, Math.min(64, poche)), "Tout déposer (" + poche + ")", "#7BD88F"),
+        e.poser(26, Ecran.pile(Items.EMERALD_BLOCK, Math.max(1, Math.min(64, poche)), "Tout déposer (" + poche + ")", "#7BD88F"),
                 c -> operation(c.joueur(), "banque_depot", compter(c.joueur())));
-        // Retrait : rangee 2
-        e.poser(18, Ecran.controle(p, "retirer", Items.DISPENSER, "⬆ Retirer", Menus.OR, "Tes écus redeviennent des émeraudes."), null);
-        for (int i = 0; i < montants.length; i++) {
-            int n = montants[i];
-            e.poser(19 + i, Ecran.pile(Items.EMERALD, n, "Retirer " + n, Menus.OR, "Clic : " + n + " émeraude" + (n > 1 ? "s" : "") + " dans ton inventaire"),
+        // rangee 3 : retirer
+        e.texte(1, 3, 0, "RETIRER", "#F3DDA0", 6);
+        e.texte(1, 3, 1, "→ poche", "#A39BAE", 6);
+        for (int k = 0; k < montants.length; k++) {
+            int n = montants[k];
+            boolean ok = solde < 0 || solde >= n;
+            e.poser(29 + k, Ecran.pile(Items.EMERALD, n, "Retirer " + n, ok ? Menus.OR : Menus.PIERRE,
+                    ok ? "Clic : " + n + " émeraude" + (n > 1 ? "s" : "") + " dans ton inventaire" : "Solde insuffisant"),
                     c -> operation(c.joueur(), "banque_retrait", n));
         }
-        e.poser(25, Ecran.controle(p, "ecrire", Items.WRITABLE_BOOK, "Autre montant…", Menus.IVOIRE), c ->
-                Ecran.montant(c.joueur(), "Retirer", Ecran.pile(Items.EMERALD, 1, "Retrait", Menus.OR), 10, unite,
+        final String u = unite;
+        e.poser(35, Ecran.controle(p, "ecrire", Items.WRITABLE_BOOK, "Autre montant…", Menus.IVOIRE), c ->
+                Ecran.montant(c.joueur(), "Retirer", Ecran.pile(Items.EMERALD, 1, "Retrait", Menus.OR), 10, u,
                         n -> operation(c.joueur(), "banque_retrait", n), () -> banqueEcran(c.joueur())));
-        // Virements : rangee 3 (joueurs en ligne), + quelqu'un d'absent
-        e.poser(27, Ecran.controle(p, "lien", Items.ECHO_SHARD, "➤ Virer à un absent…", Menus.ARCANE,
-                "Pseudo, personnage ou membre Discord"), c -> Menus.ouvrir(LeFaconneur.serveur, c.joueur(), banque(c.joueur())));
-        int i = 28;
+        // rangee 4 : virer (tetes des joueurs en ligne) + absent
+        e.texte(1, 4, 0, "VIRER", "#C9B6FF", 6);
+        e.texte(1, 4, 1, "à…", "#A39BAE", 6);
+        int i2 = 38;
         for (ServerPlayer x : Telephone.enLigne()) {
-            if (x == p || i > 35) continue;
+            if (x == p || i2 > 43) continue;
             String n = Telephone.nom(x);
-            e.poser(i++, Ecran.tete(n, "➤ Virer à " + n, Menus.IVOIRE, "Clic : choisir le montant"), c ->
-                    Ecran.montant(c.joueur(), "Virement à " + n, Ecran.tete(n, n, Menus.OR), 10, unite, m -> {
+            e.poser(i2++, Ecran.tete(n, "➤ Virer à " + n, Menus.IVOIRE, "Clic : choisir le montant"), c ->
+                    Ecran.montant(c.joueur(), "Virement à " + n, Ecran.tete(n, n, Menus.OR), 10, u, m -> {
                         LeFaconneur.envoyer("banque_virement", c.joueur(), j -> {
                             j.addProperty("montant", m);
                             j.addProperty("vers", n);
@@ -468,18 +478,59 @@ final class Apps {
                         Telephone.attendre(c.joueur(), "banque");
                     }, () -> banqueEcran(c.joueur())));
         }
-        // Releve : rangee 4
-        for (int k = 0; k < mv.size() && k < 9; k++) {
-            String t = mv.get(k);
-            boolean plus = t.startsWith("+");
-            e.poser(36 + k, Ecran.pile(plus ? Items.LIME_DYE : Items.RED_DYE, 1, t.split(" · ")[0], plus ? "#7BD88F" : "#E07A7A",
-                    t.substring(Math.min(t.length(), t.split(" · ")[0].length()))), null);
-        }
+        e.poser(44, Ecran.controle(p, "lien", Items.ECHO_SHARD, "➤ Quelqu'un d'absent…", Menus.ARCANE,
+                "Pseudo, personnage ou membre Discord"), c -> Menus.ouvrir(LeFaconneur.serveur, c.joueur(), banque(c.joueur())));
+        // barre d'outils
         barre(e, p);
+        e.poser(49, Ecran.controle(p, "page", Items.PAPER, "☰ Relevé de compte", Menus.IVOIRE, "Les derniers mouvements"),
+                c -> releve(c.joueur()));
         e.poser(53, Ecran.controle(p, "actualiser", Items.SUNFLOWER, "↻ Actualiser", Menus.IVOIRE), c -> {
             LeFaconneur.envoyer("banque_request", c.joueur(), null);
             Telephone.attendre(c.joueur(), "banque");
         });
+        e.ouvrir(p);
+        // animation : le solde defile jusqu'a sa nouvelle valeur
+        Integer avant = SOLDE_AFFICHE.put(Telephone.cle(p), solde);
+        if (solde >= 0 && avant != null && avant >= 0 && avant != solde) {
+            final int fin = solde, debut = avant;
+            for (int f = 1; f <= 10; f++) {
+                final int ff = f;
+                Telephone.plus_tard(420 + f * 55L, () -> {
+                    int v = debut + (fin - debut) * ff / 10;
+                    e.viderTextes();
+                    e.texte(2, 1, 2, v + " " + u, ff == 10 ? "#F3DDA0" : (fin > debut ? "#7BD88F" : "#E07A7A"), 17);
+                    e.texte(110, 1, 0, "En poche", "#A39BAE", 9);
+                    e.texte(110, 1, 1, compter(p) + " émeraudes", "#7BD88F", 9);
+                    for (String[] l : new String[][]{{"DÉPOSER", "→ banque", "#7BD88F", "2"}, {"RETIRER", "→ poche", "#F3DDA0", "3"},
+                            {"VIRER", "à…", "#C9B6FF", "4"}}) {
+                        e.texte(1, Integer.parseInt(l[3]), 0, l[0], l[2], 6);
+                        e.texte(1, Integer.parseInt(l[3]), 1, l[1], "#A39BAE", 6);
+                    }
+                    e.retitrer();
+                    if (ff == 10) Telephone.bip(p, fin > debut ? "minecraft:entity.experience_orb.pickup" : "minecraft:block.chain.place", 1.3);
+                });
+            }
+        }
+    }
+
+    /** Releve de compte : 8 lignes de texte (2 par rangee). */
+    static void releve(ServerPlayer p) {
+        JsonObject d = BANQUE.get(Telephone.cle(p));
+        Ecran e = Ecran.nouveau().titre(p, fondListe(p), "  ☰ Relevé de compte").bandeau("banque");
+        e.poser(0, Ecran.icone(p, "banque", "Relevé", Menus.OR, "Derniers mouvements"), null);
+        int k = 0;
+        if (d != null && d.has("mouvements")) for (JsonElement el : d.getAsJsonArray("mouvements")) {
+            if (k >= 8) break;
+            JsonObject m = el.getAsJsonObject();
+            String t = Menus.s(m, "texte", "");
+            boolean plus = t.startsWith("+");
+            int rang = 1 + k / 2;
+            e.texte(2, rang, k % 2, t, plus ? "#7BD88F" : "#E07A7A", 19);
+            e.texte(122, rang, k % 2, Menus.s(m, "quand", ""), "#A39BAE", 7);
+            k++;
+        }
+        if (k == 0) e.texte(2, 2, 0, "Aucun mouvement pour l'instant.", "#A39BAE", 26);
+        e.poser(45, Ecran.controle(p, "retour", Items.ARROW, "◁ Banque", Menus.IVOIRE), c -> banqueEcran(c.joueur()));
         e.ouvrir(p);
     }
 
@@ -497,6 +548,7 @@ final class Apps {
                 return;
             }
             LeFaconneur.envoyer("banque_depot", p, j -> j.addProperty("montant", pris));
+            LeFaconneur.executer("execute at " + Telephone.nom(p) + " run particle minecraft:happy_villager ~ ~1.2 ~ 0.4 0.4 0.4 0 10");
             Telephone.bip(p, "minecraft:block.amethyst_block.resonate", 1.4);
         } else {
             if (n <= 0 || n > 2304) return;
@@ -562,6 +614,7 @@ final class Apps {
                 }
                 int pris = prendre(p, n);
                 LeFaconneur.envoyer("banque_depot", p, j -> j.addProperty("montant", pris));
+            LeFaconneur.executer("execute at " + Telephone.nom(p) + " run particle minecraft:happy_villager ~ ~1.2 ~ 0.4 0.4 0.4 0 10");
                 p.sendSystemMessage(Charte.murmure("◈ " + pris + " émeraude(s) déposée(s) à la Banque de la Loge."));
                 Telephone.bip(p, "minecraft:block.amethyst_block.resonate", 1.4);
                 Telephone.attendre(p, "banque");
