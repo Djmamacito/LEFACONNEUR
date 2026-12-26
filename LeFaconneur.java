@@ -214,6 +214,14 @@ public final class LeFaconneur {
                     Camera.publier(ctx.getSource().getPlayerOrException(), "principal");
                     return Command.SINGLE_SUCCESS;
                 })))
+                .then(Commands.literal("oeil").executes(ctx -> {
+                    ServerPlayer j = ctx.getSource().getPlayerOrException();
+                    Telephone.prefs(j).images = null;
+                    Telephone.prefs(j).objets = null;
+                    Telephone.sauverPrefs();
+                    Menus.ouvrir(serveur, j, Telephone.testAffichage());
+                    return Command.SINGLE_SUCCESS;
+                }))
                 .then(Commands.literal("marche").executes(ctx -> {
                     Marche.ecran(ctx.getSource().getPlayerOrException(), 0, false);
                     return Command.SINGLE_SUCCESS;
