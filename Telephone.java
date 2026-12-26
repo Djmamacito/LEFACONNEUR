@@ -63,7 +63,11 @@ final class Telephone {
         boolean sonnerieAutour = true; // les joueurs proches entendent la sonnerie
         boolean discret = false;       // appels : ligne cliquable dans le chat au lieu d'une fenetre
         boolean bienvenue = false;     // page « Premiers pas » deja vue
+        int epreuve = 0;               // version de l'epreuve de l'Oeil deja passee
     }
+
+    /** Depuis la 3.5 le pack n'est plus impose : on refait passer l'epreuve de l'Oeil a tout le monde une fois. */
+    static final int EPREUVE = 35;
 
     private static Map<String, Prefs> prefs = new HashMap<>();
 
@@ -319,7 +323,6 @@ final class Telephone {
             envoyerPack(p);
             return;
         }
-        if (images(p)) return; // il a deja le pack (installe a la main)
         p.sendSystemMessage(Charte.t("△ Pack de la Loge ", Charte.OR)
                 .append(Charte.t("(téléphone 3D, icônes, menus dessinés) : ", Charte.IVOIRE))
                 .append(boutons("⬇ Télécharger", "url:" + packLien, "#D8B66A", "▶ Charger maintenant", "/atelier pack", "#A78BFA")));
@@ -387,6 +390,11 @@ final class Telephone {
         LeFaconneur.envoyer("tv_request", null, null);
         bip(p, images(p) ? "lefaconneur:ui.allumer" : "minecraft:block.amethyst_block.chime", 1.2);
         LeFaconneur.executer("execute at " + nom(p) + " run particle minecraft:electric_spark ~ ~1.2 ~ 0.25 0.2 0.25 0.05 6");
+        if (prefs(p).epreuve < EPREUVE) {
+            prefs(p).images = null;
+            prefs(p).epreuve = EPREUVE;
+            sauverPrefs();
+        }
         if (prefs(p).images == null) {
             Menus.ouvrir(LeFaconneur.serveur, p, testAffichage());
         } else if (REGLAGES.containsKey(cle(p))) {
