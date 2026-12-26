@@ -46,7 +46,14 @@ final class Appels {
     // --- Aiguillage ---------------------------------------------------------------------------
     static void action(ServerPlayer p, String action, Tag payload) {
         switch (action) {
-            case "app_appels" -> Menus.ouvrir(LeFaconneur.serveur, p, appels(p));
+            case "app_appels" -> {
+                try {
+                    Apps.appels(p);
+                } catch (Exception e) {
+                    Telephone.erreur("appels", e);
+                    Menus.ouvrir(LeFaconneur.serveur, p, appels(p));
+                }
+            }
             case "appeler" -> appeler(p, Telephone.texte(payload));
             case "appel_discord_form" -> Menus.ouvrir(LeFaconneur.serveur, p, formulaireDiscord(Telephone.texte(payload)));
             case "appel_discord" -> {

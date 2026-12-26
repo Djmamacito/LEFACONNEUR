@@ -155,6 +155,9 @@ final class Applis {
                 "Une ligne cliquable dans le chat au lieu d'une fenêtre (automatique en combat)"));
         b.add(Menus.bouton(Telephone.images(p) ? "◇ Passer en mode simple" : "✦ Refaire l'épreuve de l'Œil", Menus.PIERRE,
                 Telephone.images(p) ? "affichage" : "affichage_test", "non", 150, "Images du pack ou affichage simple"));
+        if (Telephone.images(p)) b.add(Menus.bouton(Telephone.objets(p) ? "▦ Objets : passer en vanilla" : "📱 Objets : essayer la 3D",
+                Menus.PIERRE, "objets", Telephone.objets(p) ? "non" : "oui", 150,
+                "Si ton téléphone s'affiche en damier violet et noir, garde les objets vanilla"));
         JsonArray corps = new JsonArray();
         corps.add(Menus.ligne(Menus.assembler(Menus.texte("Sonnerie : ", Menus.PIERRE), Menus.texte(nomActuelle, Menus.OR),
                 Menus.texte("  · " + (dnd ? "☾ Ne pas déranger" : "☼ Joignable"), Menus.PIERRE))));
@@ -178,6 +181,12 @@ final class Applis {
     }
 
     static void changerCoque(ServerPlayer p) {
+        int n = poserCoque(p);
+        p.sendSystemMessage(Charte.murmure(n > 0 ? "Nouvelle coque posée. Elle se voit avec le pack de la Loge."
+                : "Garde ton téléphone dans l'inventaire pour changer sa coque."));
+    }
+
+    static int poserCoque(ServerPlayer p) {
         String coque = Telephone.prefs(p).coque;
         String modele = coque.equals("cuivre") ? "lefaconneur:telephone" : "lefaconneur:telephone_" + coque;
         var inv = p.getInventory();
@@ -190,8 +199,8 @@ final class Applis {
             }
         }
         p.inventoryMenu.sendAllDataToRemote();
-        p.sendSystemMessage(Charte.murmure(n > 0 ? "Nouvelle coque posée. Elle se voit avec le pack de la Loge."
-                : "Garde ton téléphone dans l'inventaire pour changer sa coque."));
+        Telephone.apparence(p);
+        return n;
     }
 
     static JsonObject formulaireStatut(ServerPlayer p) {

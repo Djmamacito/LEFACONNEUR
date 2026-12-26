@@ -46,7 +46,8 @@ final class Apps {
         String meteo = monde.isThundering() ? "Orage" : monde.isRaining() ? "Pluie" : "Ciel clair";
         Telephone.Prefs pr = Telephone.prefs(p);
 
-        Ecran e = Ecran.nouveau().titre(p, fondAccueil(p), "  " + heure + "                    " + (nonLus > 0 ? "🔔 " + nonLus : ""));
+        Ecran e = Ecran.nouveau().titre(p, fondAccueil(p), "  " + heure
+                + (Telephone.images(p) ? "" : "                    " + (nonLus > 0 ? "🔔 " + nonLus : "")));
         e.action(0, Ecran.tete(Telephone.nom(p), f != null ? Menus.s(f, "nom", Telephone.nom(p)) : Telephone.nom(p), Menus.OR,
                 f != null ? Menus.s(f, "grade_romain", "I") + " · " + Menus.s(f, "grade", "") : "Pas encore de fiche",
                 pr.statut.isEmpty() ? "" : "« " + pr.statut + " »", "Clic : ma fiche"), "fiche", null);
@@ -78,7 +79,10 @@ final class Apps {
         }
         e.action(47, Ecran.icone(p, "fil", "Le Fil", Menus.OR, "Le réseau social de Drogiland"), "app_fil", null);
         e.action(48, Ecran.icone(p, "messages", "Messages", Menus.OR, "Privés et groupes"), "app_sms", null);
-        e.poser(49, Ecran.objet(Items.ECHO_SHARD, "⏻ Verrouiller", Menus.PIERRE), c -> {
+        e.pastille(8, nonLus);
+        int smsNonLus = smsNonLus(p);
+        e.pastille(48, smsNonLus);
+        e.poser(49, Ecran.controle(p, "verrou", Items.ECHO_SHARD, "⏻ Verrouiller", Menus.PIERRE), c -> {
             c.joueur().closeContainer();
             Telephone.action(c.joueur(), "fermer", null);
         });
@@ -105,15 +109,15 @@ final class Apps {
             });
         }
         barre(e, p);
-        e.action(47, Ecran.icone(p, "contacts", "➕ Ajouter", Menus.OR, "Un joueur en ligne ou un pseudo"), "contact_form", null);
-        e.action(49, Ecran.objet(Items.BARRIER, "✕ Retirer…", Menus.PIERRE), "contact_gerer", null);
+        e.action(47, Ecran.controle(p, "ajouter", Items.NAME_TAG, "➕ Ajouter", Menus.OR, "Un joueur en ligne ou un pseudo"), "contact_form", null);
+        e.action(49, Ecran.controle(p, "retirer", Items.BARRIER, "✕ Retirer…", Menus.PIERRE), "contact_gerer", null);
         e.action(51, Ecran.icone(p, "messages", "Messages", Menus.IVOIRE), "app_sms", null);
         e.action(53, Ecran.icone(p, "boussole", "Boussole", Menus.IVOIRE), "app_boussole", null);
         e.ouvrir(p);
     }
 
     static void barre(Ecran e, ServerPlayer p) {
-        e.action(45, Ecran.objet(Items.ARROW, "◁ Accueil", Menus.IVOIRE), "accueil", null);
+        e.action(45, Ecran.controle(p, "retour", Items.ARROW, "◁ Accueil", Menus.IVOIRE), "accueil", null);
     }
 
     // --- Messages dessines ---------------------------------------------------------------------
@@ -134,6 +138,10 @@ final class Apps {
             ItemStack st = cle.startsWith("g:") ? Ecran.icone(p, "contacts", titre, nouveau ? Menus.OR : Menus.IVOIRE, lore)
                     : cle.startsWith("m:") ? Ecran.tete(cle.substring(2), titre, nouveau ? Menus.OR : Menus.IVOIRE, lore)
                     : Ecran.icone(p, "messages", titre, nouveau ? Menus.OR : Menus.IVOIRE, lore);
+            try {
+                e.pastille(i, Integer.parseInt(nonLus));
+            } catch (NumberFormatException ignored) {
+            }
             e.action(i++, st, "sms_ouvrir", cle);
         }
         if (fils.isEmpty()) {
@@ -141,11 +149,101 @@ final class Apps {
                     "Écris à un joueur (même hors ligne) ou à un membre Discord."), null);
         }
         barre(e, p);
-        e.action(47, Ecran.icone(p, "messages", "✎ Nouveau message", Menus.OR), "sms_form", "");
-        e.action(49, Ecran.icone(p, "contacts", "👥 Nouveau groupe", Menus.OR, "Une conversation à plusieurs, reliée à Discord"),
-                "groupe_form", null);
+        e.action(47, Ecran.controle(p, "ecrire", Items.FEATHER, "✎ Nouveau message", Menus.OR), "sms_form", "");
+        e.action(49, Ecran.controle(p, "groupe", Items.PLAYER_HEAD, "👥 Nouveau groupe", Menus.OR,
+                "Une conversation à plusieurs, reliée à Discord"), "groupe_form", null);
         e.action(51, Ecran.icone(p, "contacts", "Contacts", Menus.IVOIRE), "app_contacts", null);
-        e.action(53, Ecran.objet(Items.SUNFLOWER, "↻ Actualiser", Menus.IVOIRE), "app_sms", null);
+        e.action(53, Ecran.controle(p, "actualiser", Items.SUNFLOWER, "↻ Actualiser", Menus.IVOIRE), "app_sms", null);
+        e.ouvrir(p);
+    }
+
+    static int smsNonLus(ServerPlayer p) {
+        JsonObject d = Telephone.SMS.get(Telephone.cle(p));
+        if (d == null || !d.has("fils")) return 0;
+        int n = 0;
+        for (JsonElement el : d.getAsJsonArray("fils")) {
+            try {
+                n += Integer.parseInt(Menus.s(el.getAsJsonObject(), "non_lus", "0"));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return n;
+    }
+
+    // --- Notifications dessinees (v3.6) ------------------------------------------------------------
+    static void notifs(ServerPlayer p) {
+        JsonObject d = Telephone.NOTIFS.get(Telephone.cle(p));
+        JsonArray items = d != null && d.has("items") ? d.getAsJsonArray("items") : new JsonArray();
+        Ecran e = Ecran.nouveau().titre(p, fondListe(p), "  🔔 Notifications");
+        int i = 0;
+        for (JsonElement el : items) {
+            if (i >= 45) break;
+            JsonObject n = el.getAsJsonObject();
+            String type = Menus.s(n, "type", "");
+            String glyphe = switch (type) {
+                case "repondeur" -> "repondeur";
+                case "appel" -> "appels";
+                case "fil" -> "fil";
+                case "sms" -> "messages";
+                default -> "notifs";
+            };
+            boolean lu = n.has("lu") && n.get("lu").getAsBoolean();
+            String donnee = Menus.s(n, "donnee", "");
+            String aide = donnee.startsWith("m:") ? "Clic : rappeler" : donnee.startsWith("d:") ? "Clic : rappeler sur Discord"
+                    : donnee.startsWith("s:") ? "Clic : lire la conversation" : "";
+            ItemStack st = Ecran.icone(p, glyphe, (lu ? "" : "● ") + Menus.raccourcir(Menus.s(n, "texte", ""), 40),
+                    lu ? Menus.PIERRE : Menus.IVOIRE, Menus.s(n, "texte", ""), Menus.s(n, "quand", ""), aide);
+            if (donnee.length() > 2) {
+                String qui = donnee.substring(2);
+                String act = donnee.startsWith("m:") ? "appeler" : donnee.startsWith("d:") ? "appel_discord_id"
+                        : donnee.startsWith("s:") ? "sms_ouvrir" : null;
+                if (act != null) {
+                    e.action(i++, st, act, qui);
+                    continue;
+                }
+            }
+            e.poser(i++, st, null);
+        }
+        if (items.isEmpty()) e.poser(22, Ecran.icone(p, "notifs", "Rien de nouveau", Menus.PIERRE, "L'Œil veille."), null);
+        barre(e, p);
+        e.action(47, Ecran.icone(p, "messages", "Messages", Menus.IVOIRE), "app_sms", null);
+        e.pastille(47, smsNonLus(p));
+        e.action(49, Ecran.icone(p, "appels", "Appels", Menus.IVOIRE), "app_appels", null);
+        e.action(51, Ecran.icone(p, "repondeur", "Répondeur", Menus.IVOIRE, "Laisser un message à un contact"), "app_contacts", null);
+        e.action(53, Ecran.controle(p, "actualiser", Items.SUNFLOWER, "↻ Actualiser", Menus.IVOIRE), "app_notifs", null);
+        e.ouvrir(p);
+    }
+
+    // --- Appels dessines (v3.6) --------------------------------------------------------------------
+    static void appels(ServerPlayer p) {
+        java.util.Set<String> g = Appels.groupe(p);
+        Ecran e = Ecran.nouveau().titre(p, fondListe(p), g != null ? "  ✆ Ligne ouverte · " + g.size() : "  ✆ Appels");
+        int i = 0;
+        if (g != null) {
+            for (String m : g) {
+                if (i >= 9) break;
+                e.poser(i++, Ecran.tete(Appels.nomDe(m), "✆ " + Appels.nomDe(m), "#7BD88F", "Sur la ligne"), null);
+            }
+            i = 9;
+        }
+        for (ServerPlayer autre : Telephone.enLigne()) {
+            if (i >= 45) break;
+            if (autre == p || (g != null && g.contains(Telephone.cle(autre)))) continue;
+            String n = Telephone.nom(autre);
+            e.poser(i++, Ecran.tete(n, (g != null ? "➕ " : "✆ ") + n, Menus.IVOIRE,
+                    g != null ? "Clic : l'inviter sur la ligne" : "Clic : l'appeler", "Clic droit : lui écrire"), c -> {
+                if (c.droit()) Telephone.action(c.joueur(), "sms_form", net.minecraft.nbt.StringTag.valueOf(n));
+                else Appels.appeler(c.joueur(), n);
+            });
+        }
+        if (i == 0) e.poser(22, Ecran.icone(p, "appels", "Personne d'autre dans le Temple", Menus.PIERRE,
+                "Appelle un membre Discord, ou laisse un message à un contact."), null);
+        barre(e, p);
+        e.action(47, Ecran.controle(p, "lien", Items.ECHO_SHARD, "◈ Membre Discord…", Menus.ARCANE, "Il reçoit un MP avec Répondre"),
+                "appel_discord_form", "");
+        e.action(49, Ecran.icone(p, "contacts", "♥ Contacts", Menus.IVOIRE), "app_contacts", null);
+        if (g != null) e.action(51, Ecran.controle(p, "raccrocher", Items.BARRIER, "☎ Raccrocher", "#E07A7A"), "raccrocher", null);
+        e.action(53, Ecran.controle(p, "actualiser", Items.SUNFLOWER, "↻ Actualiser", Menus.IVOIRE), "app_appels", null);
         e.ouvrir(p);
     }
 

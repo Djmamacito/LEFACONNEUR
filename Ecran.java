@@ -39,6 +39,10 @@ final class Ecran {
     private final List<ItemStack> objets = new ArrayList<>();
     private final Map<Integer, Consumer<Clic>> actions = new HashMap<>();
     private Component titre = Component.literal("");
+    private String fond = null;
+    private String texteTitre = "";
+    private boolean images = false;
+    private final Map<Integer, Integer> pastilles = new HashMap<>();
 
     static Ecran nouveau() {
         Ecran e = new Ecran();
@@ -47,16 +51,47 @@ final class Ecran {
     }
 
     Ecran titre(ServerPlayer p, String fond, String texte) {
-        if (Telephone.images(p)) {
-            MutableComponent t = Component.literal("\uF001" + fond + "\uF002")
-                    .withStyle(Style.EMPTY.withFont(new net.minecraft.network.chat.FontDescription.Resource(
-                            Identifier.fromNamespaceAndPath("lefaconneur", "gui"))).withColor(0xFFFFFF));
-            t.append(Component.literal(texte).withStyle(Style.EMPTY.withColor(0xEDE6D6)));
-            titre = t;
-        } else {
-            titre = Component.literal(texte);
-        }
+        this.images = Telephone.images(p);
+        this.fond = fond;
+        this.texteTitre = texte;
+        titre = Component.literal(texte);
         return this;
+    }
+
+    /** Pastille rouge (1 a 9, puis « + ») sur l'icone d'une case. */
+    Ecran pastille(int case_, int n) {
+        if (n > 0 && case_ >= 0 && case_ < 54) pastilles.put(case_, n);
+        return this;
+    }
+
+    /** Titre final : fond dessine, puis chaque icone a sa case, puis les pastilles, puis le texte. */
+    private Component composer() {
+        if (!images || fond == null) return titre;
+        StringBuilder sb = new StringBuilder("\uF001").append(fond).append("\uF002");
+        for (int i = 0; i < 54; i++) {
+            int idx = Glyphes.index(glyphe(objets.get(i)));
+            if (idx < 0) continue;
+            int dx = 18 * (i % 9);
+            sb.append(Glyphes.decale(dx)).append(Glyphes.icone(i / 9, idx)).append(Glyphes.decale(-(dx + 17)));
+        }
+        for (var en : pastilles.entrySet()) {
+            int i = en.getKey();
+            int dx = 18 * (i % 9) + 9;
+            sb.append(Glyphes.decale(dx)).append(Glyphes.badge(i / 9, en.getValue())).append(Glyphes.decale(-(dx + 11)));
+        }
+        MutableComponent t = Component.literal(sb.toString())
+                .withStyle(Style.EMPTY.withFont(new net.minecraft.network.chat.FontDescription.Resource(
+                        Identifier.fromNamespaceAndPath("lefaconneur", "gui"))).withColor(0xFFFFFF));
+        t.append(Component.literal(texteTitre).withStyle(Style.EMPTY.withColor(0xEDE6D6)));
+        return t;
+    }
+
+    static String glyphe(ItemStack st) {
+        if (st == null || st.isEmpty()) return null;
+        net.minecraft.world.item.component.CustomData d = st.get(DataComponents.CUSTOM_DATA);
+        if (d == null) return null;
+        String g = d.copyTag().getStringOr("lf_glyphe", "");
+        return g.isEmpty() ? null : g;
     }
 
     Ecran poser(int case_, ItemStack objet, Consumer<Clic> action) {
@@ -75,7 +110,8 @@ final class Ecran {
         SimpleContainer contenu = new SimpleContainer(54);
         for (int i = 0; i < 54; i++) contenu.setItem(i, objets.get(i));
         Ecran moi = this;
-        p.openMenu(new SimpleMenuProvider((id, inv, joueur) -> new Menu(id, inv, contenu, moi), titre));
+        Component t = composer();
+        p.openMenu(new SimpleMenuProvider((id, inv, joueur) -> new Menu(id, inv, contenu, moi), t));
     }
 
     /** Le menu : rien ne bouge, chaque clic est redirige vers l'action de la case. */
@@ -117,14 +153,25 @@ final class Ecran {
     // --- Fabrication des icones ---------------------------------------------------------------
     /** Icone d'appli : avec le pack, l'icone dessinee (papier + modele) ; sans, un objet vanilla reconnaissable. */
     static ItemStack icone(ServerPlayer p, String app, String nom, String couleur, String... lore) {
-        ItemStack st;
-        if (Telephone.images(p)) {
-            st = new ItemStack(Items.PAPER);
-            st.set(DataComponents.CUSTOM_MODEL_DATA, new CustomModelData(List.of(), List.of(), List.of("lefaconneur:app_" + app), List.of()));
-        } else {
-            st = new ItemStack(vanilla(app));
-        }
+        ItemStack st = Telephone.images(p) && Glyphes.index(app) >= 0 ? invisible(app) : new ItemStack(vanilla(app));
         return nommer(st, nom, couleur, lore);
+    }
+
+    /** Bouton d'interface (verrou, retour, ajouter...) : glyphe avec le pack, objet vanilla sinon. */
+    static ItemStack controle(ServerPlayer p, String glyphe, net.minecraft.world.item.Item repli, String nom, String couleur,
+                              String... lore) {
+        ItemStack st = Telephone.images(p) && Glyphes.index(glyphe) >= 0 ? invisible(glyphe) : new ItemStack(repli);
+        return nommer(st, nom, couleur, lore);
+    }
+
+    /** Objet sans modele (rien a l'ecran, l'infobulle reste) : le glyphe du titre se voit a travers. */
+    static ItemStack invisible(String glyphe) {
+        ItemStack st = new ItemStack(Items.PAPER);
+        st.set(DataComponents.ITEM_MODEL, Identifier.fromNamespaceAndPath("minecraft", "air"));
+        net.minecraft.nbt.CompoundTag tag = new net.minecraft.nbt.CompoundTag();
+        tag.putString("lf_glyphe", glyphe);
+        st.set(DataComponents.CUSTOM_DATA, net.minecraft.world.item.component.CustomData.of(tag));
+        return st;
     }
 
     static ItemStack tete(String pseudo, String nom, String couleur, String... lore) {

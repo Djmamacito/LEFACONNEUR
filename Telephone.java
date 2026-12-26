@@ -27,6 +27,8 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.ItemStack;
 
 /** Le Telephone de la Loge : objet, ecran d'accueil, aiguillage des applis, pack et succes. */
 final class Telephone {
@@ -56,6 +58,7 @@ final class Telephone {
     /** Preferences du telephone, par joueur. */
     static final class Prefs {
         Boolean images;          // null = pas encore teste
+        Boolean objets;          // v3.6 : les objets du pack s'affichent-ils (pas de damier) ? null = pas encore teste
         String theme = "arcane";
         String coque = "cuivre";
         String statut = "";
@@ -67,7 +70,7 @@ final class Telephone {
     }
 
     /** Depuis la 3.5 le pack n'est plus impose : on refait passer l'epreuve de l'Oeil a tout le monde une fois. */
-    static final int EPREUVE = 35;
+    static final int EPREUVE = 36;
 
     private static Map<String, Prefs> prefs = new HashMap<>();
 
@@ -85,6 +88,52 @@ final class Telephone {
 
     static void chargerPrefs() {
         prefs = lireJson(PREFS_FICHIER, new TypeToken<HashMap<String, Prefs>>() {}.getType(), new HashMap<>());
+    }
+
+    /** Les objets 3D du pack (telephone, Grimoire, tele) s'affichent-ils sans damier ? */
+    static boolean objets(ServerPlayer p) {
+        Prefs pr = prefs.get(cle(p));
+        return pr != null && Boolean.TRUE.equals(pr.images) && Boolean.TRUE.equals(pr.objets);
+    }
+
+    /**
+     * Apparence des objets de la Loge dans l'inventaire : modeles du pack si le joueur les voit,
+     * sinon un objet vanilla ressemblant (horloge, livre, tableau) au lieu du damier violet et noir.
+     */
+    static void apparence(ServerPlayer p) {
+        boolean ok = objets(p);
+        var inv = p.getInventory();
+        boolean change = false;
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            ItemStack st = inv.getItem(i);
+            String o = LeFaconneur.objet(st);
+            String repli = switch (o) {
+                case "telephone" -> "clock";
+                case "grimoire" -> "knowledge_book";
+                case "television" -> "painting";
+                default -> null;
+            };
+            if (repli == null) continue;
+            if (ok) {
+                if (st.has(DataComponents.ITEM_MODEL)) {
+                    st.remove(DataComponents.ITEM_MODEL);
+                    change = true;
+                }
+            } else {
+                st.set(DataComponents.ITEM_MODEL, net.minecraft.resources.Identifier.fromNamespaceAndPath("minecraft", repli));
+                change = true;
+            }
+        }
+        if (change) p.inventoryMenu.sendAllDataToRemote();
+    }
+
+    /** Le joueur a-t-il cet objet de la Loge (inventaire ou coffre de l'Ender) ? */
+    static boolean possede(ServerPlayer p, String objet) {
+        var inv = p.getInventory();
+        for (int i = 0; i < inv.getContainerSize(); i++) if (LeFaconneur.objet(inv.getItem(i)).equals(objet)) return true;
+        var ender = p.getEnderChestInventory();
+        for (int i = 0; i < ender.getContainerSize(); i++) if (LeFaconneur.objet(ender.getItem(i)).equals(objet)) return true;
+        return false;
     }
 
     /** Le joueur voit-il les images du pack ? */
@@ -286,6 +335,8 @@ final class Telephone {
     static void donnerTelephone(ServerPlayer p) {
         LeFaconneur.executer("give " + nom(p) + " " + objetCommande("telephone", "Téléphone de la Loge",
                 "Clic droit pour l'allumer", "△ Appels · Messages · Le Fil · Applis de l'Atelier"));
+        if (!"cuivre".equals(prefs(p).coque)) Applis.poserCoque(p);
+        apparence(p);
     }
 
     static void donnerTelevision(ServerPlayer p) {
@@ -397,6 +448,8 @@ final class Telephone {
         }
         if (prefs(p).images == null) {
             Menus.ouvrir(LeFaconneur.serveur, p, testAffichage());
+        } else if (Boolean.TRUE.equals(prefs(p).images) && prefs(p).objets == null) {
+            Menus.ouvrir(LeFaconneur.serveur, p, testObjets());
         } else if (REGLAGES.containsKey(cle(p))) {
             ouvrirAccueil(p);
         } else {
@@ -429,6 +482,23 @@ final class Telephone {
         b.add(Menus.bouton("□ Un carré / rien", Menus.IVOIRE, "affichage", "non", 150, "Mode simple, tout fonctionne"));
         JsonObject fen = Menus.fenetre("△ L'épreuve de l'Œil △", corps, null, b, 2, false);
         fen.add("exit_action", Menus.bouton("Plus tard", Menus.PIERRE, "affichage", "non", 120));
+        return fen;
+    }
+
+    /** Deuxieme etape de l'Œil (v3.6) : le telephone 3D s'affiche-t-il, ou un damier violet et noir ? */
+    static JsonObject testObjets() {
+        JsonArray corps = new JsonArray();
+        corps.add(Menus.ligne(Menus.texte("Deuxième épreuve : regarde l'objet ci-dessous.", Menus.IVOIRE)));
+        corps.add(Menus.objetPack("telephone_cuivre", Menus.assembler(Menus.texteGras("Le Téléphone de la Loge\n", Menus.OR),
+                Menus.texte("Cuivre, laiton et écran violet ?", Menus.PIERRE)), 16, 16));
+        corps.add(Menus.ligne(Menus.texte("Si tu vois un carré violet et noir, choisis « Damier » : ton téléphone prendra "
+                + "l'allure d'une horloge, et les menus garderont leurs icônes dessinées.", Menus.PIERRE)));
+        JsonArray b = new JsonArray();
+        b.add(Menus.bouton("📱 Je vois le téléphone", Menus.OR, "objets", "oui", 150, "Objets 3D du pack"));
+        b.add(Menus.bouton("▦ Un damier violet/noir", Menus.IVOIRE, "objets", "non", 150, "Objets vanilla, menus dessinés"));
+        JsonObject fen = Menus.fenetre("△ L'épreuve de l'Œil · 2/2 △", corps, null, b, 2, false);
+        fen.add("exit_action", Menus.bouton("Plus tard", Menus.PIERRE, "objets", "non", 120));
+        fen.addProperty("lf_test", true);
         return fen;
     }
 
@@ -551,6 +621,14 @@ final class Telephone {
     }
 
     static void ouvrirVue(ServerPlayer p, String vue) {
+        if (vue.equals("notifs")) {
+            try {
+                Apps.notifs(p);
+                return;
+            } catch (Exception e) {
+                erreur("notifs", e);
+            }
+        }
         if (vue.equals("sms")) {
             JsonObject d = SMS.get(cle(p));
             if (d == null || Menus.s(d, "avec", "").isEmpty()) {
@@ -586,7 +664,7 @@ final class Telephone {
             "app_coffre", "coffre_ouvrir", "app_radio", "radio", "radio_stop", "app_boussole", "boussole",
             "app_classement", "app_defi", "app_succes", "app_tele", "app_repere", "app_votes", "vote_lancer", "app_temple",
             "app_contenus", "contenu_confirmer", "contenu_supprimer", "fiche_form", "fiche_maj", "fiche_effacer_confirmer",
-            "fiche_effacer", "affichage", "affichage_test", "theme", "coque", "statut_form", "statut", "app_des", "des", "tableaux", "tableau",
+            "fiche_effacer", "affichage", "affichage_test", "objets", "theme", "coque", "statut_form", "statut", "app_des", "des", "tableaux", "tableau",
             "opt_fil", "opt_sonnerie_autour", "opt_discret", "repere_ok", "coffre_lots");
 
     static void action(ServerPlayer p, String action, Tag payload) {
@@ -607,7 +685,13 @@ final class Telephone {
             case "fermer" -> bip(p, images(p) ? "lefaconneur:ui.verrouiller" : "minecraft:block.wooden_button.click_off", 1.0);
             case "affichage" -> {
                 prefs(p).images = "oui".equals(texte(payload));
+                prefs(p).objets = images(p) ? null : Boolean.FALSE;
                 sauverPrefs();
+                if (images(p)) {
+                    Menus.ouvrir(LeFaconneur.serveur, p, testObjets());
+                    return;
+                }
+                apparence(p);
                 p.sendSystemMessage(Charte.murmure(images(p) ? "Mode images activé : bienvenue dans la Loge." :
                         "Mode simple activé. Tu pourras refaire l'épreuve dans Réglages."));
                 if (!prefs(p).bienvenue) {
@@ -619,6 +703,20 @@ final class Telephone {
                 }
             }
             case "affichage_test" -> Menus.ouvrir(LeFaconneur.serveur, p, testAffichage());
+            case "objets" -> {
+                prefs(p).objets = "oui".equals(texte(payload));
+                sauverPrefs();
+                apparence(p);
+                p.sendSystemMessage(Charte.murmure(objets(p) ? "Objets 3D et menus dessinés : bienvenue dans la Loge."
+                        : "Menus dessinés, objets à l'allure vanilla. Tu pourras refaire l'épreuve dans Réglages."));
+                if (!prefs(p).bienvenue) {
+                    prefs(p).bienvenue = true;
+                    sauverPrefs();
+                    Menus.ouvrir(LeFaconneur.serveur, p, Applis.bienvenue());
+                } else {
+                    allumer(p);
+                }
+            }
             case "theme" -> {
                 prefs(p).theme = texte(payload);
                 sauverPrefs();

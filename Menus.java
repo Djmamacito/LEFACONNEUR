@@ -283,7 +283,10 @@ final class Menus {
     static void ouvrir(MinecraftServer serveur, ServerPlayer joueur, JsonObject json) {
         try {
             json = json.deepCopy(); // une meme fenetre peut etre envoyee a plusieurs joueurs (votes)
+            boolean test = json.has("lf_test");
+            json.remove("lf_test");
             adapter(json, Telephone.images(joueur));
+            if (!test && !Telephone.objets(joueur)) sansObjetsPack(json, Telephone.images(joueur));
             Dialog dialogue = Dialog.DIRECT_CODEC
                     .parse(serveur.registryAccess().createSerializationContext(JsonOps.INSTANCE), json)
                     .getOrThrow();
@@ -301,6 +304,52 @@ final class Menus {
                 Telephone.erreur("fenetre", e);
                 joueur.sendSystemMessage(Charte.alerte("Le menu n'a pas pu s'ouvrir. /atelier diagnostic pour les détails."));
             }
+        }
+    }
+
+    /**
+     * v3.6 : sur les PC ou les objets du pack donnent un damier violet et noir, les icones-objets des fenetres
+     * deviennent du texte (avec la petite icone de police si le joueur voit les images).
+     */
+    static void sansObjetsPack(JsonObject json, boolean images) {
+        if (!json.has("body") || !json.get("body").isJsonArray()) return;
+        JsonArray neuf = new JsonArray();
+        for (JsonElement e : json.getAsJsonArray("body")) {
+            JsonObject b = e.getAsJsonObject();
+            String cmd = cmdPack(b);
+            if (cmd == null) {
+                neuf.add(b);
+                continue;
+            }
+            JsonObject m = new JsonObject();
+            m.addProperty("type", "minecraft:plain_message");
+            JsonArray contenu = new JsonArray();
+            contenu.add("");
+            String g = images ? Telephone.glypheIcone(cmd) : "";
+            if (!g.isEmpty()) {
+                JsonObject ic = new JsonObject();
+                ic.addProperty("text", g + " ");
+                ic.addProperty("font", "lefaconneur:ui");
+                ic.addProperty("color", "#FFFFFF");
+                contenu.add(ic);
+            }
+            JsonObject desc = b.has("description") && b.get("description").isJsonObject() ? b.getAsJsonObject("description") : null;
+            if (desc != null && desc.has("contents")) contenu.add(desc.get("contents"));
+            m.add("contents", contenu);
+            m.addProperty("width", 260);
+            neuf.add(m);
+        }
+        json.add("body", neuf);
+    }
+
+    private static String cmdPack(JsonObject b) {
+        try {
+            if (!"minecraft:item".equals(s(b, "type", ""))) return null;
+            JsonObject comps = b.getAsJsonObject("item").getAsJsonObject("components");
+            String v = comps.getAsJsonObject("minecraft:custom_model_data").getAsJsonArray("strings").get(0).getAsString();
+            return v.startsWith("lefaconneur:") ? v.substring("lefaconneur:".length()) : null;
+        } catch (Exception e) {
+            return null;
         }
     }
 

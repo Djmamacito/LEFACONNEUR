@@ -110,6 +110,13 @@ public final class LeFaconneur {
         if (!(event.getEntity() instanceof ServerPlayer joueur)) return;
         envoyer("join", joueur, null);
         Telephone.connexion(joueur);
+        Telephone.apparence(joueur);
+        Telephone.plus_tard(6000, () -> {
+            if (joueur.hasDisconnected() || Telephone.possede(joueur, "telephone")) return;
+            if (dimensions != null && !dimensions.premiereVisite(joueur.getStringUUID(), "lefaconneur:telephone_rappel_" + java.time.LocalDate.now())) return;
+            joueur.sendSystemMessage(Charte.t("📱 Tu n'as plus ton téléphone de la Loge.", Charte.IVOIRE)
+                    .append(Telephone.boutons("En recevoir un", "/atelier telephone", "#D8B66A")));
+        });
         if (dimensions != null && dimensions.premiereVisite(joueur.getStringUUID(), "lefaconneur:telephone_offert")) {
             Telephone.donnerTelephone(joueur);
             joueur.sendSystemMessage(Charte.murmure("Reçois le Téléphone de la Loge : clic droit pour l'allumer. Le Fil, les appels et toutes les applis de l'Atelier y sont."));
@@ -148,6 +155,7 @@ public final class LeFaconneur {
         List<ItemStack> gardes = GARDES.remove(cle(joueur));
         if (gardes == null) return;
         for (ItemStack st : gardes) if (!joueur.getInventory().add(st)) joueur.drop(st, false);
+        Telephone.apparence(joueur);
         joueur.sendSystemMessage(Charte.murmure("Ton téléphone et ton Grimoire t'ont suivi au-delà de la mort."));
     }
 
@@ -179,7 +187,11 @@ public final class LeFaconneur {
                 })
                 .then(Commands.literal("telephone").executes(ctx -> {
                     ServerPlayer j = ctx.getSource().getPlayerOrException();
-                    if (attendreObjet(j)) Telephone.donnerTelephone(j);
+                    // v3.6 : sans telephone (perdu, oublie dans un coffre...), on en recoit un tout de suite
+                    if (!Telephone.possede(j, "telephone") || attendreObjet(j)) {
+                        Telephone.donnerTelephone(j);
+                        j.sendSystemMessage(Charte.murmure("Voici ton Téléphone de la Loge. Clic droit pour l'allumer, ou /tel."));
+                    }
                     return Command.SINGLE_SUCCESS;
                 }))
                 .then(Commands.literal("tel").executes(ctx -> {
@@ -240,7 +252,7 @@ public final class LeFaconneur {
                         .then(Commands.literal("meteo").executes(ctx -> lancerVote(ctx.getSource().getPlayerOrException(), "meteo"))))
                 .then(Commands.literal("grimoire").executes(ctx -> {
                     ServerPlayer j = ctx.getSource().getPlayerOrException();
-                    if (attendreObjet(j)) donnerGrimoire(j);
+                    if (!Telephone.possede(j, "grimoire") || attendreObjet(j)) donnerGrimoire(j);
                     return Command.SINGLE_SUCCESS;
                 })));
     }
@@ -264,6 +276,7 @@ public final class LeFaconneur {
                 "Clic droit : ta fiche, les annonces, le Marché", "et les convocations de l'Atelier") .replace(
                 "custom_data={lefaconneur_objet:\"grimoire\"}", "custom_data={lefaconneur_objet:\"grimoire\",lefaconneur_grimoire:1b},"
                         + "enchantment_glint_override=true"));
+        Telephone.apparence(joueur);
     }
 
     private static boolean estGrimoire(ItemStack stack) {
