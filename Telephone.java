@@ -46,6 +46,12 @@ final class Telephone {
     static final Map<String, JsonObject> CONTENUS = new ConcurrentHashMap<>();
     static volatile JsonObject tv = new JsonObject();
 
+    private static volatile boolean packConnexion = false;
+
+    static boolean packConnexion() {
+        return packConnexion;
+    }
+
     static String packUrl() {
         return packUrl;
     }
@@ -361,6 +367,7 @@ final class Telephone {
         packUrl = Menus.s(json, "url", "");
         packSha1 = Menus.s(json, "sha1", "");
         packAuto = json.has("auto") && json.get("auto").getAsBoolean();
+        packConnexion = json.has("connexion") && json.get("connexion").getAsBoolean();
         packLien = Menus.s(json, "telechargement", packUrl);
         if (!packAuto) return;
         if (premier) {
@@ -428,7 +435,7 @@ final class Telephone {
             ecrireJson(SUCCES_FICHIER, succesEnAttente);
         }
         Coffre.connexion(p);
-        // v3.8 : le pack est propose pendant la connexion (ecran de chargement) ; plus de message ici
+        plus_tard(4000, () -> proposerPack(p, false));
         plus_tard(6000, () -> {
             if (Coffre.disponible(p)) {
                 p.sendSystemMessage(Charte.t("🎁 ", Charte.OR).append(Charte.t("Le Coffre de la Loge t'attend dans ton téléphone.", Charte.IVOIRE)));

@@ -361,7 +361,8 @@ public final class LeFaconneur {
      */
     private static void tachesDeConnexion(net.neoforged.neoforge.network.event.RegisterConfigurationTasksEvent event) {
         String url = Telephone.packUrl();
-        if (url.isEmpty()) return;
+        // Desactive par defaut : sur un gros modpack, recharger les textures depasse le delai de connexion (30 s).
+        if (url.isEmpty() || !Telephone.packConnexion()) return;
         event.register(new net.minecraft.server.network.config.ServerResourcePackConfigurationTask(
                 new MinecraftServer.ServerResourcePackInfo(Telephone.PACK_ID_PUBLIC, url, Telephone.packSha1(), false,
                         Charte.t("△ Pack de la Loge", Charte.OR).append(Charte.t(" : téléphone, menus dessinés et animés. Recommandé.",
