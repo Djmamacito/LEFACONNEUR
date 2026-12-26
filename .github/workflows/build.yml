@@ -25,6 +25,20 @@ jobs:
         with:
           gradle-version: 9.2.1
       - run: gradle build --no-daemon
+      - name: Diagnostic assets vanilla
+        if: always()
+        run: |
+          J=$(for f in $(find ~/.gradle build -name "*.jar" -size +15M 2>/dev/null); do unzip -l "$f" 2>/dev/null | grep -q "assets/minecraft/atlases" && echo "$f" && break; done)
+          echo "JAR=$J"
+          unzip -l "$J" | grep -E "assets/minecraft/atlases/" 
+          for a in $(unzip -l "$J" | grep -oE "assets/minecraft/atlases/[a-z_]+\.json"); do echo "== $a"; unzip -p "$J" "$a"; echo; done
+          echo "== paper"; unzip -p "$J" assets/minecraft/items/paper.json; unzip -p "$J" assets/minecraft/models/item/paper.json
+          echo "== generated"; unzip -p "$J" assets/minecraft/models/item/generated.json
+          echo "== air"; unzip -p "$J" assets/minecraft/items/air.json
+          echo "== version"; unzip -p "$J" version.json
+          unzip -l "$J" | grep -E "assets/minecraft/items/" | wc -l
+          unzip -l "$J" | grep -E "models/item/(generated|handheld)" 
+          unzip -l "$J" | grep -E "textures/item/paper" 
       - uses: actions/upload-artifact@v4
         with:
           name: lefaconneur-mod
