@@ -87,7 +87,7 @@ final class Rendu {
         }
         boolean desc = !lignes.isEmpty();
         int premiere = desc ? 2 : 1;
-        boolean deux = cartes.stream().allMatch(ca -> Ecran.filtrer(ca.nom(), 99).length() <= 9);
+        boolean deux = cartes.stream().allMatch(ca -> Ecran.filtrer(ca.nom(), 99).length() <= 10);
         int parPage = (5 - premiere) * (deux ? 2 : 1);
         int pages = Math.max(1, (cartes.size() + parPage - 1) / parPage);
         int pg = Math.max(0, Math.min(page, pages - 1));
@@ -101,15 +101,16 @@ final class Rendu {
         }
         if (desc) {
             String tout = String.join(" · ", lignes).replace("\n", " ");
-            e.texte(2, 1, 0, tout, "#EDE6D6", 26);
-            if (tout.length() > 26) e.texte(2, 1, 1, tout.substring(Math.min(tout.length(), 25)), "#A39BAE", 26);
+            String tf = Ecran.filtrer(tout, 999);
+            e.texte(2, 1, 0, tf, "#EDE6D6", 31);
+            if (tf.length() > 31) e.texte(2, 1, 1, tf.substring(30), "#A39BAE", 31);
         }
         for (int k = 0; k < parPage && pg * parPage + k < cartes.size(); k++) {
             Carte ca = cartes.get(pg * parPage + k);
             int rang = premiere + (deux ? k / 2 : k);
             int col = !deux || k % 2 == 0 ? 0 : 5;
             int fin = deux ? col + 3 : 8;
-            int large = deux ? 9 : 25;
+            int large = deux ? 10 : 29;
             int base = rang * 9 + col;
             e.poser(base, ca.icone(), ca.action());
             if (ca.action() != null) e.zone(base + 1, rang * 9 + fin, ca.icone(), ca.action());

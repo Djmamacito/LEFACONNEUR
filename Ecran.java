@@ -184,7 +184,7 @@ final class Ecran {
         t.append(Component.literal(sb.toString()).withStyle(gui));
         for (Txt x : textes) {
             if (x.rang() > image) continue;
-            int adv = x.style() == 2 ? 9 : 6;
+            int adv = x.style() == 2 ? 8 : 5;
             String f = x.style() == 2 ? "g" + x.rang() : "t" + x.rang() + (x.style() == 0 ? "a" : "b");
             int dx = x.x() + (image >= 99 ? 0 : Math.max(0, x.rang() + 2 - image) * 6);
             t.append(Component.literal(Glyphes.decale(dx)).withStyle(gui));

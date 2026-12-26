@@ -431,12 +431,12 @@ final class Apps {
         e.action(8, Ecran.icone(p, "marche", "◈ Le Marché", Menus.IVOIRE, "Dépense tes écus : objets des joueurs"), "app_marche", null);
         // rangee 1 : solde en grand + poche
         String texteSolde = solde < 0 ? "Banque fermée" : solde + " " + unite;
-        e.texte(2, 1, 2, texteSolde, solde < 0 ? "#E07A7A" : "#F3DDA0", 17);
-        e.texte(110, 1, 0, "En poche", "#A39BAE", 9);
-        e.texte(110, 1, 1, poche + " émeraude" + (poche > 1 ? "s" : ""), "#7BD88F", 9);
+        e.texte(2, 1, 2, texteSolde, solde < 0 ? "#E07A7A" : "#F3DDA0", 12);
+        e.texte(98, 1, 0, "En poche : " + poche, "#A39BAE", 12);
+        e.texte(98, 1, 1, "émeraude" + (poche > 1 ? "s" : ""), "#7BD88F", 12);
         // rangee 2 : deposer
-        e.texte(1, 2, 0, "DÉPOSER", "#7BD88F", 6);
-        e.texte(1, 2, 1, "→ banque", "#A39BAE", 6);
+        e.texte(1, 2, 0, "DÉPOSER", "#7BD88F", 7);
+        e.texte(1, 2, 1, "1 à 64", "#A39BAE", 7);
         int[] montants = {1, 8, 16, 32, 64};
         for (int k = 0; k < montants.length; k++) {
             int n = montants[k];
@@ -447,8 +447,8 @@ final class Apps {
         e.poser(26, Ecran.pile(Items.EMERALD_BLOCK, Math.max(1, Math.min(64, poche)), "Tout déposer (" + poche + ")", "#7BD88F"),
                 c -> operation(c.joueur(), "banque_depot", compter(c.joueur())));
         // rangee 3 : retirer
-        e.texte(1, 3, 0, "RETIRER", "#F3DDA0", 6);
-        e.texte(1, 3, 1, "→ poche", "#A39BAE", 6);
+        e.texte(1, 3, 0, "RETIRER", "#F3DDA0", 7);
+        e.texte(1, 3, 1, "1 à 64", "#A39BAE", 7);
         for (int k = 0; k < montants.length; k++) {
             int n = montants[k];
             boolean ok = solde < 0 || solde >= n;
@@ -498,13 +498,13 @@ final class Apps {
                 Telephone.plus_tard(420 + f * 55L, () -> {
                     int v = debut + (fin - debut) * ff / 10;
                     e.viderTextes();
-                    e.texte(2, 1, 2, v + " " + u, ff == 10 ? "#F3DDA0" : (fin > debut ? "#7BD88F" : "#E07A7A"), 17);
-                    e.texte(110, 1, 0, "En poche", "#A39BAE", 9);
-                    e.texte(110, 1, 1, compter(p) + " émeraudes", "#7BD88F", 9);
-                    for (String[] l : new String[][]{{"DÉPOSER", "→ banque", "#7BD88F", "2"}, {"RETIRER", "→ poche", "#F3DDA0", "3"},
+                    e.texte(2, 1, 2, v + " " + u, ff == 10 ? "#F3DDA0" : (fin > debut ? "#7BD88F" : "#E07A7A"), 12);
+                    e.texte(98, 1, 0, "En poche : " + compter(p), "#A39BAE", 12);
+                    e.texte(98, 1, 1, "émeraudes", "#7BD88F", 12);
+                    for (String[] l : new String[][]{{"DÉPOSER", "1 à 64", "#7BD88F", "2"}, {"RETIRER", "1 à 64", "#F3DDA0", "3"},
                             {"VIRER", "à…", "#C9B6FF", "4"}}) {
-                        e.texte(1, Integer.parseInt(l[3]), 0, l[0], l[2], 6);
-                        e.texte(1, Integer.parseInt(l[3]), 1, l[1], "#A39BAE", 6);
+                        e.texte(1, Integer.parseInt(l[3]), 0, l[0], l[2], 7);
+                        e.texte(1, Integer.parseInt(l[3]), 1, l[1], "#A39BAE", 7);
                     }
                     e.retitrer();
                     if (ff == 10) Telephone.bip(p, fin > debut ? "minecraft:entity.experience_orb.pickup" : "minecraft:block.chain.place", 1.3);
@@ -525,11 +525,11 @@ final class Apps {
             String t = Menus.s(m, "texte", "");
             boolean plus = t.startsWith("+");
             int rang = 1 + k / 2;
-            e.texte(2, rang, k % 2, t, plus ? "#7BD88F" : "#E07A7A", 19);
-            e.texte(122, rang, k % 2, Menus.s(m, "quand", ""), "#A39BAE", 7);
+            e.texte(2, rang, k % 2, t, plus ? "#7BD88F" : "#E07A7A", 23);
+            e.texte(122, rang, k % 2, Menus.s(m, "quand", ""), "#A39BAE", 8);
             k++;
         }
-        if (k == 0) e.texte(2, 2, 0, "Aucun mouvement pour l'instant.", "#A39BAE", 26);
+        if (k == 0) e.texte(2, 2, 0, "Aucun mouvement pour l'instant.", "#A39BAE", 31);
         e.poser(45, Ecran.controle(p, "retour", Items.ARROW, "◁ Banque", Menus.IVOIRE), c -> banqueEcran(c.joueur()));
         e.ouvrir(p);
     }
