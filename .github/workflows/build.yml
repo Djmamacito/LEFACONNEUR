@@ -31,9 +31,9 @@ jobs:
           J=$(find ~/.gradle -name "minecraft_26.1.2_client.jar" | head -1)
           N=$(find ~/.gradle -name "neoforge-26.1*universal*.jar" | head -1); echo "NEO=$N"
           mkdir -p /tmp/x && cd /tmp/x && unzip -o -q "$J" 'net/minecraft/server/network/config/*' 'net/minecraft/server/MinecraftServer$ServerResourcePackInfo.class' 'net/minecraft/server/network/ConfigurationTask*' 2>/dev/null; ls net/minecraft/server/network/config/ | head
-          javap -cp /tmp/x 'net.minecraft.server.network.config.ServerResourcePackConfigurationTask' 'net.minecraft.server.MinecraftServer$ServerResourcePackInfo' || true
+          javap -p -cp /tmp/x 'net.minecraft.server.network.config.ServerResourcePackConfigurationTask' 'net.minecraft.server.MinecraftServer$ServerResourcePackInfo' || true
           find ~/.gradle -name "*.jar" | xargs -I{} sh -c 'unzip -l {} 2>/dev/null | grep -q "RegisterConfigurationTasksEvent.class" && echo {}' | head -3 > /tmp/nf.txt; cat /tmp/nf.txt
-          NJ=$(head -1 /tmp/nf.txt); mkdir -p /tmp/y && cd /tmp/y && unzip -o -q "$NJ" 'net/neoforged/neoforge/network/event/RegisterConfigurationTasksEvent.class' && javap -cp /tmp/y net.neoforged.neoforge.network.event.RegisterConfigurationTasksEvent
+          NJ=$(head -1 /tmp/nf.txt); mkdir -p /tmp/y && cd /tmp/y && unzip -o -q "$NJ" 'net/neoforged/neoforge/network/event/RegisterConfigurationTasksEvent.class' && javap -p -cp /tmp/y net.neoforged.neoforge.network.event.RegisterConfigurationTasksEvent
       - uses: actions/upload-artifact@v4
         with:
           name: lefaconneur-mod
