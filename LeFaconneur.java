@@ -202,6 +202,14 @@ public final class LeFaconneur {
                     Telephone.action(ctx.getSource().getPlayerOrException(), "app_sms", null);
                     return Command.SINGLE_SUCCESS;
                 }))
+                .then(Commands.literal("pack").executes(ctx -> {
+                    Telephone.proposerPack(ctx.getSource().getPlayerOrException(), true);
+                    return Command.SINGLE_SUCCESS;
+                }))
+                .then(Commands.literal("diagnostic").executes(ctx -> {
+                    diagnostic(ctx.getSource().getPlayerOrException());
+                    return Command.SINGLE_SUCCESS;
+                }))
                 .then(Commands.literal("raccrocher").executes(ctx -> {
                     Appels.raccrocher(ctx.getSource().getPlayerOrException());
                     return Command.SINGLE_SUCCESS;
@@ -321,6 +329,18 @@ public final class LeFaconneur {
         Telephone.bip(joueur, Telephone.images(joueur) ? "lefaconneur:ui.grimoire" : "minecraft:item.book.page_turn", 1.0);
         executer("execute at " + joueur.getName().getString() + " run particle minecraft:enchant ~ ~1.6 ~ 0.5 0.4 0.5 0.6 30");
         demander(joueur, "menu");
+    }
+
+    /** /atelier diagnostic : l'etat de la liaison, du pack et les dernieres erreurs, pour depanner. */
+    static void diagnostic(ServerPlayer j) {
+        j.sendSystemMessage(Charte.annonce("△ Diagnostic LeFaçonneur", "version " + net.neoforged.fml.ModList.get()
+                .getModContainerById("lefaconneur").map(m -> m.getModInfo().getVersion().toString()).orElse("?")));
+        j.sendSystemMessage(Charte.murmure("Liaison au bot : " + (lien != null && lien.estRelie() ? "✔ reliée" : "✘ coupée (le bot est-il allumé ?)")));
+        j.sendSystemMessage(Charte.murmure("Affichage : " + (Telephone.images(j) ? "images du pack" : "simple (sans pack)")
+                + " · réglages reçus : " + (Telephone.REGLAGES.containsKey(cle(j)) ? "oui" : "non")));
+        j.sendSystemMessage(Charte.murmure("Lignes ouvertes : " + Appels.LIGNES.size() + " · appels qui sonnent : " + Appels.SONNE.size()));
+        if (Telephone.ERREURS.isEmpty()) j.sendSystemMessage(Charte.murmure("Aucune erreur récente."));
+        for (String e : Telephone.ERREURS) j.sendSystemMessage(Charte.t("✘ " + e, Charte.CUIVRE));
     }
 
     static void retour(ServerPlayer joueur) {

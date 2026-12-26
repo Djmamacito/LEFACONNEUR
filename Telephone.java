@@ -47,6 +47,8 @@ final class Telephone {
     private static final UUID PACK_ID = UUID.nameUUIDFromBytes("lefaconneur:pack".getBytes(StandardCharsets.UTF_8));
     private static volatile String packUrl = "";
     private static volatile String packSha1 = "";
+    private static volatile boolean packAuto = false;
+    private static volatile String packLien = "";
 
     private static final Path SUCCES_FICHIER = Path.of("config", "lefaconneur-succes.json");
     private static final Path PREFS_FICHIER = Path.of("config", "lefaconneur-joueurs.json");
@@ -111,7 +113,7 @@ final class Telephone {
     // Icones d'applis en grand (police du pack), dans le meme ordre que le pack
     static final List<String> ICONES = List.of("fil", "appels", "notifs", "repondeur", "reglages", "fiche", "grimoire", "marche",
             "convocations", "repere", "votes", "classement", "defi", "succes", "statut", "television", "messages", "contacts",
-            "coffre", "radio", "boussole", "contenus", "des", "theme");
+            "coffre", "radio", "boussole", "contenus", "des", "theme", "photo", "banque", "agenda");
 
     /** Petite icone (hauteur d'une ligne de texte), pour les boutons. */
     static String glypheMini(String nom) {
@@ -181,6 +183,14 @@ final class Telephone {
         }
     }
 
+    static final java.util.Deque<String> ERREURS = new java.util.concurrent.ConcurrentLinkedDeque<>();
+
+    static void erreur(String ou, Exception e) {
+        ERREURS.addFirst(java.time.LocalTime.now(PARIS).toString().substring(0, 8) + " · " + ou + " · " + e);
+        while (ERREURS.size() > 8) ERREURS.removeLast();
+        LeFaconneur.LOG.warn("[LeFaconneur] {} : {}", ou, e.toString());
+    }
+
     static boolean ndp(ServerPlayer p) {
         JsonObject r = REGLAGES.get(cle(p));
         return r != null && r.has("dnd") && r.get("dnd").getAsBoolean();
@@ -229,10 +239,14 @@ final class Telephone {
         net.minecraft.network.chat.MutableComponent c = Component.empty();
         for (int i = 0; i + 2 < libelleEtCommande.length; i += 3) {
             String libelle = libelleEtCommande[i], commande = libelleEtCommande[i + 1], couleur = libelleEtCommande[i + 2];
+            net.minecraft.network.chat.ClickEvent clic = commande.startsWith("url:")
+                    ? new net.minecraft.network.chat.ClickEvent.OpenUrl(java.net.URI.create(commande.substring(4)))
+                    : new net.minecraft.network.chat.ClickEvent.RunCommand(commande);
+            String aide = commande.startsWith("url:") ? "Ouvrir dans le navigateur" : commande;
             c.append(Component.literal(" [" + libelle + "]").withStyle(s -> s
                     .withColor(net.minecraft.network.chat.TextColor.parseColor(couleur).result().orElse(null))
-                    .withClickEvent(new net.minecraft.network.chat.ClickEvent.RunCommand(commande))
-                    .withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(Component.literal(commande)))));
+                    .withClickEvent(clic)
+                    .withHoverEvent(new net.minecraft.network.chat.HoverEvent.ShowText(Component.literal(aide)))));
         }
         return c;
     }
@@ -282,6 +296,9 @@ final class Telephone {
         boolean change = !packSha1.isEmpty() && !packSha1.equals(Menus.s(json, "sha1", ""));
         packUrl = Menus.s(json, "url", "");
         packSha1 = Menus.s(json, "sha1", "");
+        packAuto = json.has("auto") && json.get("auto").getAsBoolean();
+        packLien = Menus.s(json, "telechargement", packUrl);
+        if (!packAuto) return;
         if (premier) {
             for (ServerPlayer p : enLigne()) envoyerPack(p);
         } else if (change) {
@@ -290,6 +307,24 @@ final class Telephone {
                 p.sendSystemMessage(Charte.murmure("Nouvelle sonnerie dans la Loge : reconnecte-toi quand tu veux pour l'entendre."));
             }
         }
+    }
+
+    /**
+     * Le pack charge en pleine connexion fait recharger toutes les textures du modpack, ce qui donne des textures
+     * violettes ou melangees sur certains PC. Par defaut, on propose donc de l'installer une fois pour toutes.
+     */
+    static void proposerPack(ServerPlayer p, boolean maintenant) {
+        if (packUrl.isEmpty()) return;
+        if (packAuto || maintenant) {
+            envoyerPack(p);
+            return;
+        }
+        if (images(p)) return; // il a deja le pack (installe a la main)
+        p.sendSystemMessage(Charte.t("△ Pack de la Loge ", Charte.OR)
+                .append(Charte.t("(téléphone 3D, icônes, menus dessinés) : ", Charte.IVOIRE))
+                .append(boutons("⬇ Télécharger", "url:" + packLien, "#D8B66A", "▶ Charger maintenant", "/atelier pack", "#A78BFA")));
+        p.sendSystemMessage(Charte.murmure("Le plus stable : télécharge-le, mets-le dans le dossier resourcepacks de ton instance, "
+                + "active-le dans Options › Packs de ressources. Si des textures bugguent après « Charger maintenant » : F3 + T."));
     }
 
     static void envoyerPack(ServerPlayer p) {
@@ -330,7 +365,7 @@ final class Telephone {
             ecrireJson(SUCCES_FICHIER, succesEnAttente);
         }
         Coffre.connexion(p);
-        plus_tard(3000, () -> envoyerPack(p));
+        plus_tard(4000, () -> proposerPack(p, false));
         plus_tard(6000, () -> {
             if (Coffre.disponible(p)) {
                 p.sendSystemMessage(Charte.t("🎁 ", Charte.OR).append(Charte.t("Le Coffre de la Loge t'attend dans ton téléphone.", Charte.IVOIRE)));
@@ -340,6 +375,7 @@ final class Telephone {
 
     static void deconnexion(ServerPlayer p) {
         Appels.deconnexion(p);
+        Hud.deconnexion(p);
         Coffre.deconnexion(p);
     }
 
@@ -354,9 +390,19 @@ final class Telephone {
         if (prefs(p).images == null) {
             Menus.ouvrir(LeFaconneur.serveur, p, testAffichage());
         } else if (REGLAGES.containsKey(cle(p))) {
-            Menus.ouvrir(LeFaconneur.serveur, p, accueil(p));
+            ouvrirAccueil(p);
         } else {
             attendre(p, "accueil");
+        }
+    }
+
+    /** Accueil dessine (inventaire) ; en cas de souci, l'accueil en fenetre. */
+    static void ouvrirAccueil(ServerPlayer p) {
+        try {
+            Apps.accueil(p);
+        } catch (Exception e) {
+            erreur("accueil", e);
+            Menus.ouvrir(LeFaconneur.serveur, p, accueil(p));
         }
     }
 
@@ -497,11 +543,24 @@ final class Telephone {
     }
 
     static void ouvrirVue(ServerPlayer p, String vue) {
+        if (vue.equals("sms")) {
+            JsonObject d = SMS.get(cle(p));
+            if (d == null || Menus.s(d, "avec", "").isEmpty()) {
+                try {
+                    Apps.messages(p);
+                    return;
+                } catch (Exception e) {
+                    erreur("messages", e);
+                }
+            }
+        }
         JsonObject f = switch (vue) {
             case "fil" -> Applis.fil(p);
             case "notifs" -> Applis.notifs(p);
             case "classement" -> Applis.classement(p);
             case "sms" -> Appels.sms(p);
+            case "agenda" -> Apps.agenda(p);
+            case "banque" -> Apps.banque(p);
             case "contenus" -> Applis.contenus(p);
             default -> accueil(p);
         };
@@ -523,10 +582,19 @@ final class Telephone {
             "opt_fil", "opt_sonnerie_autour", "opt_discret", "repere_ok", "coffre_lots");
 
     static void action(ServerPlayer p, String action, Tag payload) {
+        if (Apps.ACTIONS.contains(action)) {
+            Apps.action(p, action, payload);
+            return;
+        }
         switch (action) {
             case "accueil" -> {
                 LeFaconneur.ORIGINE.put(cle(p), "telephone");
-                Menus.ouvrir(LeFaconneur.serveur, p, accueil(p));
+                ouvrirAccueil(p);
+            }
+            case "menu" -> LeFaconneur.ouvrirGrimoire(p);
+            case "fiche" -> {
+                LeFaconneur.ORIGINE.put(cle(p), "telephone");
+                LeFaconneur.demander(p, "fiche");
             }
             case "fermer" -> bip(p, images(p) ? "lefaconneur:ui.verrouiller" : "minecraft:block.wooden_button.click_off", 1.0);
             case "affichage" -> {
@@ -670,6 +738,7 @@ final class Telephone {
 
     // --- Messages du bot ----------------------------------------------------------------------
     static boolean messageDuBot(String type, JsonObject json) {
+        if (Apps.messageDuBot(type, json)) return true;
         String pseudo = Menus.s(json, "player", "");
         String k = pseudo.toLowerCase(Locale.ROOT);
         switch (type) {
@@ -715,7 +784,10 @@ final class Telephone {
                 if (r != null && json.has("non_lus")) r.add("non_lus", json.get("non_lus"));
                 if (p != null) {
                     p.sendSystemMessage(Charte.t("🔔 ", Charte.BRONZE).append(Charte.t(Menus.s(json, "text", ""), Charte.IVOIRE)));
-                    if (!ndp(p)) bip(p, images(p) ? "lefaconneur:ui.notif" : "minecraft:block.note_block.chime", 1.0);
+                    if (!ndp(p)) {
+                        bip(p, images(p) ? "lefaconneur:ui.notif" : "minecraft:block.note_block.chime", 1.0);
+                        Hud.toast(p, "notifs", "Notification", Menus.s(json, "text", ""));
+                    }
                 }
             }
             case "fil_nouveau" -> {

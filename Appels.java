@@ -90,7 +90,14 @@ final class Appels {
                     p.sendSystemMessage(Charte.murmure("Message laissé sur le répondeur de " + vers + "."));
                 }
             }
-            case "app_contacts" -> Menus.ouvrir(LeFaconneur.serveur, p, contacts(p));
+            case "app_contacts" -> {
+                try {
+                    Apps.contacts(p);
+                } catch (Exception e) {
+                    Telephone.erreur("contacts", e);
+                    Menus.ouvrir(LeFaconneur.serveur, p, contacts(p));
+                }
+            }
             case "contact_form" -> Menus.ouvrir(LeFaconneur.serveur, p, formulaireContact(p));
             case "contact_ajouter" -> {
                 String n = Telephone.texte(payload);
@@ -160,9 +167,7 @@ final class Appels {
         SONNE.put(b, a);
         appelant.sendSystemMessage(Charte.murmure("✆ Ça sonne chez " + Telephone.nom(appele) + "…"));
         String detail = sa != null ? "t'invite sur une ligne à " + sa.size() : "Appel depuis le Temple";
-        LeFaconneur.executer("title " + Telephone.nom(appele) + " times 5 60 10");
-        LeFaconneur.executer("title " + Telephone.nom(appele) + " subtitle " + Menus.texte(detail, Menus.IVOIRE));
-        LeFaconneur.executer("title " + Telephone.nom(appele) + " title " + Menus.texte("✆ " + Telephone.nom(appelant), Menus.OR));
+        Hud.appelEntrant(appele, Telephone.nom(appelant), detail);
         presenterAppel(appele, appelEntrant(Telephone.nom(appelant), detail, false, Telephone.nom(appelant)),
                 "✆ " + Telephone.nom(appelant) + " t'appelle", false);
         String son = Telephone.sonnerie(appele);
@@ -209,7 +214,7 @@ final class Appels {
         corps.add(pseudo != null ? Menus.tete(pseudo, t) : Menus.objetPack("app_appels", t, 16, 16));
         JsonArray b = new JsonArray();
         if (discord) {
-            b.add(Menus.bouton("✆ Répondre", "#7BD88F", "reponse_discord_form", null, 150));
+            b.add(Menus.bouton("✆ Décrocher", "#7BD88F", "ligne_discord", null, 150, "Ton chat part en MP Discord jusqu'à ce que tu raccroches"));
             b.add(Menus.bouton("✕ Ignorer", "#E07A7A", "fermer", null, 150));
         } else {
             b.add(Menus.bouton("✆ Décrocher", "#7BD88F", "decrocher", null, 150));
@@ -240,7 +245,12 @@ final class Appels {
         LIGNES.put(b, g);
         List<String> noms = g.stream().map(Appels::nomDe).toList();
         dire(g, Charte.annonce("✆ En ligne", String.join(", ", noms)
-                + " · votre chat ne va plus qu'à la ligne. Raccroche avec /atelier raccrocher ou l'appli Appels."));
+                + " · écrivez simplement dans le chat : seule la ligne vous lit. /atelier raccrocher pour finir.")
+                .append(Telephone.boutons("☎ Raccrocher", "/atelier raccrocher", "#E07A7A")));
+        for (String m : g) {
+            ServerPlayer x = Telephone.joueur(m);
+            if (x != null) Hud.appelDebut(x, String.join(", ", g.stream().filter(o -> !o.equals(m)).map(Appels::nomDe).toList()), false);
+        }
         journal(appelant, p, "decroche");
         if (g.size() >= 3) for (String m : g) Telephone.succes(nomDe(m), "conference");
     }
@@ -258,6 +268,11 @@ final class Appels {
 
     static void raccrocher(ServerPlayer p) {
         String k = Telephone.cle(p);
+        Hud.appelFin(p);
+        if (LIGNE_DISCORD.remove(k) != null) {
+            p.sendSystemMessage(Charte.murmure("☎ Ligne Discord fermée : ton chat redevient public."));
+            if (!LIGNES.containsKey(k)) return;
+        }
         Set<String> g = LIGNES.remove(k);
         if (g == null) {
             p.sendSystemMessage(Charte.murmure("Aucune ligne ouverte."));
@@ -269,6 +284,7 @@ final class Appels {
             for (String m : g) {
                 LIGNES.remove(m);
                 ServerPlayer x = Telephone.joueur(m);
+                if (x != null) Hud.appelFin(x);
                 if (x != null) x.sendSystemMessage(Charte.murmure("☎ " + Telephone.nom(p) + " a raccroché : la ligne est coupée."));
             }
             g.clear();
@@ -278,7 +294,7 @@ final class Appels {
     }
 
     static void deconnexion(ServerPlayer p) {
-        if (LIGNES.containsKey(Telephone.cle(p))) raccrocher(p);
+        if (LIGNES.containsKey(Telephone.cle(p)) || LIGNE_DISCORD.containsKey(Telephone.cle(p))) raccrocher(p);
         String k = Telephone.cle(p);
         SONNE.remove(k);
         SONNE.entrySet().removeIf(e -> e.getValue().equals(k)); // ses appels en cours cessent de sonner
@@ -286,7 +302,33 @@ final class Appels {
     }
 
     /** @return true si le message part dans la ligne privee (et ne doit pas aller dans le chat public). */
+    /** Ligne Discord : apres avoir decroche un appel Discord, le chat du joueur part en MP au membre. */
+    static final Map<String, String[]> LIGNE_DISCORD = new ConcurrentHashMap<>();
+
+    static void ligneDiscord(ServerPlayer p) {
+        String[] d = DERNIER_DISCORD.get(Telephone.cle(p));
+        if (d == null) {
+            p.sendSystemMessage(Charte.murmure("Aucun appel Discord en attente."));
+            return;
+        }
+        Telephone.couperSonnerie(p);
+        LIGNE_DISCORD.put(Telephone.cle(p), d);
+        p.sendSystemMessage(Charte.annonce("✆ En ligne avec " + d[1] + " (Discord)",
+                "écris simplement dans le chat : tes messages lui arrivent en MP, ses réponses s'affichent ici.")
+                .append(Telephone.boutons("☎ Raccrocher", "/atelier raccrocher", "#E07A7A")));
+        Hud.appelDebut(p, d[1], true);
+    }
+
     static boolean chatEnLigne(ServerPlayer p, String message) {
+        String[] dd = LIGNE_DISCORD.get(Telephone.cle(p));
+        if (dd != null && !LIGNES.containsKey(Telephone.cle(p))) {
+            LeFaconneur.envoyer("appel_reponse", p, j -> {
+                j.addProperty("appel_id", dd[0]);
+                j.addProperty("texte", message);
+            });
+            p.sendSystemMessage(Charte.t("✆ Toi → " + dd[1] + " · ", Charte.BRONZE).append(Charte.t(message, Charte.IVOIRE)));
+            return true;
+        }
         Set<String> g = LIGNES.get(Telephone.cle(p));
         if (g == null) return false;
         dire(g, Charte.t("✆ ", Charte.BRONZE).append(Charte.t(Telephone.nom(p), Charte.ARCANE))
@@ -330,7 +372,10 @@ final class Appels {
                 p.sendSystemMessage(Charte.t("✉ ", Charte.BRONZE).append(Charte.t(Menus.s(json, "de", "?"), Charte.ARCANE))
                         .append(Charte.t(" · ", Charte.BRONZE)).append(Charte.t(Menus.s(json, "texte", ""), Charte.IVOIRE))
                         .append(Telephone.boutons("✉ Lire", "/atelier messages", "#A78BFA")));
-                if (!Telephone.ndp(p)) Telephone.bip(p, Telephone.images(p) ? "lefaconneur:ui.sms" : "minecraft:block.note_block.bell", Telephone.images(p) ? 1.0 : 1.8);
+                if (!Telephone.ndp(p)) {
+                    Telephone.bip(p, Telephone.images(p) ? "lefaconneur:ui.sms" : "minecraft:block.note_block.bell", Telephone.images(p) ? 1.0 : 1.8);
+                    Hud.toast(p, "messages", "✉ " + Menus.s(json, "de", "?"), Menus.s(json, "texte", ""));
+                }
             }
             case "appel_entrant" -> {
                 String de = Menus.s(json, "de", "?");
@@ -338,9 +383,7 @@ final class Appels {
                 int vol = json.has("volume") ? json.get("volume").getAsInt() : Telephone.volume(p);
                 String son = Menus.s(json, "sonnerie", "carillon");
                 for (int i = 0; i < 3; i++) Telephone.plus_tard(i * 3000L, () -> Telephone.sonner(p, son, vol));
-                LeFaconneur.executer("title " + pseudo + " times 5 60 10");
-                LeFaconneur.executer("title " + pseudo + " subtitle " + Menus.texte("depuis Discord", Menus.IVOIRE));
-                LeFaconneur.executer("title " + pseudo + " title " + Menus.texte("✆ " + de, Menus.OR));
+                Hud.appelEntrant(p, de, "depuis Discord");
                 p.sendSystemMessage(Charte.t("✆ ", Charte.BRONZE).append(Charte.t(de, Charte.ARCANE))
                         .append(Charte.t(" (Discord) · ", Charte.BRONZE)).append(Charte.t(Menus.s(json, "texte", ""), Charte.IVOIRE)));
                 presenterAppel(p, appelEntrant(de, "Depuis Discord : " + Menus.s(json, "texte", ""), true), "✆ " + de + " (Discord)", true);

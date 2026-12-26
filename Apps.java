@@ -1,0 +1,389 @@
+package fr.drogiland.lefaconneur;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import java.time.LocalTime;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.nbt.Tag;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+
+/** v3.5 : interfaces dessinees (accueil, contacts, messages), Photo, Agenda, Banque, Groupes. */
+final class Apps {
+    private Apps() {}
+
+    static final Map<String, JsonObject> AGENDA = new ConcurrentHashMap<>();
+    static final Map<String, JsonObject> BANQUE = new ConcurrentHashMap<>();
+
+    static String fondAccueil(ServerPlayer p) {
+        String t = Telephone.prefs(p).theme;
+        int i = switch (t) {
+            case "forge" -> 1;
+            case "aube" -> 2;
+            case "abysses" -> 3;
+            default -> 0;
+        };
+        return String.valueOf((char) (0xE500 + i));
+    }
+
+    static String fondListe(ServerPlayer p) {
+        return String.valueOf((char) (fondAccueil(p).charAt(0) + 0x10));
+    }
+
+    // --- Accueil dessine ---------------------------------------------------------------------------
+    static void accueil(ServerPlayer p) {
+        JsonObject r = Telephone.REGLAGES.get(Telephone.cle(p));
+        int nonLus = r != null && r.has("non_lus") ? r.get("non_lus").getAsInt() : 0;
+        JsonObject d = Menus.DONNEES.get(Telephone.cle(p));
+        JsonObject f = d != null && d.has("fiche") && d.get("fiche").isJsonObject() ? d.getAsJsonObject("fiche") : null;
+        String heure = LocalTime.now(Telephone.PARIS).toString().substring(0, 5);
+        var monde = LeFaconneur.serveur.overworld();
+        String meteo = monde.isThundering() ? "Orage" : monde.isRaining() ? "Pluie" : "Ciel clair";
+        Telephone.Prefs pr = Telephone.prefs(p);
+
+        Ecran e = Ecran.nouveau().titre(p, fondAccueil(p), "  " + heure + "                    " + (nonLus > 0 ? "🔔 " + nonLus : ""));
+        e.action(0, Ecran.tete(Telephone.nom(p), f != null ? Menus.s(f, "nom", Telephone.nom(p)) : Telephone.nom(p), Menus.OR,
+                f != null ? Menus.s(f, "grade_romain", "I") + " · " + Menus.s(f, "grade", "") : "Pas encore de fiche",
+                pr.statut.isEmpty() ? "" : "« " + pr.statut + " »", "Clic : ma fiche"), "fiche", null);
+        e.action(4, Ecran.icone(p, "agenda", heure + " · " + meteo, Menus.IVOIRE, "Clic : l'agenda de la Loge"), "app_agenda", null);
+        e.action(8, Ecran.icone(p, "notifs", nonLus > 0 ? nonLus + " notification" + (nonLus > 1 ? "s" : "") : "Notifications",
+                nonLus > 0 ? "#E07A9A" : Menus.IVOIRE, "Appels manqués, messages, répondeur"), "app_notifs", null);
+        String[][] apps = {
+                {"coffre", "Coffre du jour" + (Coffre.disponible(p) ? " ✦" : ""), "app_coffre", "Un cadeau par jour"},
+                {"grimoire", "Grimoire", "menu", "Fiche, annonces, Marché, convocations"},
+                {"photo", "Photo", "app_photo", "Envoie une capture dans la Galerie Discord"},
+                {"agenda", "Agenda", "app_agenda", "Les convocations à venir, avec rappel"},
+                {"banque", "Banque", "app_banque", "Ton compte, dépôts, virements"},
+                {"classement", "Classement", "app_classement", "La semaine dans le Temple"},
+                {"defi", "Défi", "app_defi", "Le défi de la Loge"},
+                {"succes", "Succès", "app_succes", "La Loge de Drogiland"},
+                {"radio", "Radio", "app_radio", "Les disques du Temple"},
+                {"des", "Dés", "app_des", "Dés et Tirage du Destin"},
+                {"boussole", "Boussole", "app_boussole", "Retrouver un contact"},
+                {"repere", "Repère", "app_repere", "Partager ta position"},
+                {"votes", "Votes", "app_votes", "Jour, nuit ou beau temps"},
+                {"statut", "Temple", "app_temple", "Qui est là"},
+                {"television", "Télé", "app_tele", "Installer la télévision"},
+                {"contenus", "Mes contenus", "app_contenus", "Modifier ta fiche, tes publications"},
+                {"reglages", "Réglages", "app_reglages", "Sonnerie, thème, coque, options"},
+        };
+        int[] cases = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25, 29, 31, 33};
+        for (int i = 0; i < apps.length && i < cases.length; i++) {
+            e.action(cases[i], Ecran.icone(p, apps[i][0], apps[i][1], Menus.IVOIRE, apps[i][3]), apps[i][2], null);
+        }
+        e.action(47, Ecran.icone(p, "fil", "Le Fil", Menus.OR, "Le réseau social de Drogiland"), "app_fil", null);
+        e.action(48, Ecran.icone(p, "messages", "Messages", Menus.OR, "Privés et groupes"), "app_sms", null);
+        e.poser(49, Ecran.objet(Items.ECHO_SHARD, "⏻ Verrouiller", Menus.PIERRE), c -> {
+            c.joueur().closeContainer();
+            Telephone.action(c.joueur(), "fermer", null);
+        });
+        e.action(50, Ecran.icone(p, "appels", "Appels", Menus.OR, "Joueurs, groupes, Discord"), "app_appels", null);
+        e.action(51, Ecran.icone(p, "contacts", "Contacts", Menus.OR, "Tes favoris"), "app_contacts", null);
+        e.ouvrir(p);
+    }
+
+    // --- Contacts dessines ---------------------------------------------------------------------
+    static void contacts(ServerPlayer p) {
+        Ecran e = Ecran.nouveau().titre(p, fondListe(p), "  ♥ Contacts");
+        List<String> l = Appels.mesContacts(p);
+        for (int i = 0; i < l.size() && i < 45; i++) {
+            String c = l.get(i);
+            ServerPlayer x = Telephone.joueur(c);
+            Telephone.Prefs pr = Telephone.prefs(c);
+            boolean mutuel = x != null && Appels.seSuivent(p, x);
+            e.poser(i, Ecran.tete(c, c, x != null ? "#7BD88F" : Menus.IVOIRE, x != null ? "● en ligne" : "○ absent",
+                    pr != null && !pr.statut.isEmpty() ? "« " + pr.statut + " »" : "",
+                    "Clic gauche : appeler", "Clic droit : écrire", mutuel ? "Maj + clic : boussole" : ""), clic -> {
+                if (clic.maj() && mutuel) Appels.suivre(clic.joueur(), c);
+                else if (clic.droit()) Telephone.action(clic.joueur(), "sms_form", net.minecraft.nbt.StringTag.valueOf(c));
+                else Appels.appeler(clic.joueur(), c);
+            });
+        }
+        barre(e, p);
+        e.action(47, Ecran.icone(p, "contacts", "➕ Ajouter", Menus.OR, "Un joueur en ligne ou un pseudo"), "contact_form", null);
+        e.action(49, Ecran.objet(Items.BARRIER, "✕ Retirer…", Menus.PIERRE), "contact_gerer", null);
+        e.action(51, Ecran.icone(p, "messages", "Messages", Menus.IVOIRE), "app_sms", null);
+        e.action(53, Ecran.icone(p, "boussole", "Boussole", Menus.IVOIRE), "app_boussole", null);
+        e.ouvrir(p);
+    }
+
+    static void barre(Ecran e, ServerPlayer p) {
+        e.action(45, Ecran.objet(Items.ARROW, "◁ Accueil", Menus.IVOIRE), "accueil", null);
+    }
+
+    // --- Messages dessines ---------------------------------------------------------------------
+    static void messages(ServerPlayer p) {
+        JsonObject d = Telephone.SMS.get(Telephone.cle(p));
+        JsonArray fils = d != null && d.has("fils") ? d.getAsJsonArray("fils") : new JsonArray();
+        Ecran e = Ecran.nouveau().titre(p, fondListe(p), "  ✉ Messages");
+        int i = 0;
+        for (JsonElement el : fils) {
+            if (i >= 45) break;
+            JsonObject f = el.getAsJsonObject();
+            String cle = Menus.s(f, "cle", "");
+            String nom = Menus.s(f, "nom", "?");
+            String nonLus = Menus.s(f, "non_lus", "0");
+            boolean nouveau = !nonLus.equals("0");
+            String titre = (nouveau ? "● " : "") + nom + (nouveau ? " (" + nonLus + ")" : "");
+            String[] lore = {Menus.s(f, "dernier", ""), Menus.s(f, "quand", ""), "Clic : ouvrir la conversation"};
+            ItemStack st = cle.startsWith("g:") ? Ecran.icone(p, "contacts", titre, nouveau ? Menus.OR : Menus.IVOIRE, lore)
+                    : cle.startsWith("m:") ? Ecran.tete(cle.substring(2), titre, nouveau ? Menus.OR : Menus.IVOIRE, lore)
+                    : Ecran.icone(p, "messages", titre, nouveau ? Menus.OR : Menus.IVOIRE, lore);
+            e.action(i++, st, "sms_ouvrir", cle);
+        }
+        if (fils.isEmpty()) {
+            e.poser(22, Ecran.icone(p, "messages", "Aucune conversation", Menus.PIERRE,
+                    "Écris à un joueur (même hors ligne) ou à un membre Discord."), null);
+        }
+        barre(e, p);
+        e.action(47, Ecran.icone(p, "messages", "✎ Nouveau message", Menus.OR), "sms_form", "");
+        e.action(49, Ecran.icone(p, "contacts", "👥 Nouveau groupe", Menus.OR, "Une conversation à plusieurs, reliée à Discord"),
+                "groupe_form", null);
+        e.action(51, Ecran.icone(p, "contacts", "Contacts", Menus.IVOIRE), "app_contacts", null);
+        e.action(53, Ecran.objet(Items.SUNFLOWER, "↻ Actualiser", Menus.IVOIRE), "app_sms", null);
+        e.ouvrir(p);
+    }
+
+    static JsonObject formulaireGroupe() {
+        JsonArray champs = new JsonArray();
+        champs.add(Menus.champ("nom", "Nom du groupe (ex. Ordre des Bâtisseurs)", 40, false));
+        champs.add(Menus.champ("membres", "Membres : pseudos ou noms Discord, séparés par des virgules", 300, true));
+        JsonArray corps = new JsonArray();
+        corps.add(Menus.ligne(Menus.texte("Un fil Discord privé est créé pour le groupe : ce qui s'y écrit arrive dans vos téléphones.",
+                Menus.PIERRE)));
+        JsonArray b = new JsonArray();
+        b.add(Menus.boutonFormulaire("👥 Créer le groupe", Menus.OR, "groupe_creer"));
+        JsonObject fen = Menus.fenetre("👥 Nouveau groupe", corps, champs, b, 1, false);
+        fen.add("exit_action", Menus.bouton("◁ Messages", Menus.PIERRE, "app_sms", null, 120));
+        return fen;
+    }
+
+    // --- Photo -----------------------------------------------------------------------------
+    static void photo(ServerPlayer p, String url) {
+        JsonArray corps = new JsonArray();
+        corps.add(Menus.objetPack("app_photo", Menus.assembler(Menus.texteGras("Ta photo dans la Galerie\n", Menus.OR),
+                Menus.texte("1. Appuie sur F2 en jeu : la capture va dans ton dossier « screenshots ».\n"
+                        + "2. Ouvre le lien, choisis l'image, ajoute une légende.\n"
+                        + "3. Elle part dans la Galerie Discord avec ton nom, prête pour les votes.", Menus.IVOIRE)), 16, 16));
+        corps.add(Menus.ligne(Menus.texte("Lien personnel, valable 15 minutes et pour une seule photo.", Menus.PIERRE)));
+        JsonArray b = new JsonArray();
+        JsonObject ouvrir = new JsonObject();
+        ouvrir.add("label", Menus.texte("📷 Ouvrir la page d'envoi", Menus.OR));
+        ouvrir.addProperty("width", 200);
+        JsonObject act = new JsonObject();
+        act.addProperty("type", "open_url");
+        act.addProperty("url", url);
+        ouvrir.add("action", act);
+        b.add(ouvrir);
+        Menus.ouvrir(LeFaconneur.serveur, p, Telephone.appFenetre("📷 Photo", "app_photo",
+                Telephone.entete("Photo", "Envoie une capture dans la Galerie"), corps, b, 1));
+        p.sendSystemMessage(Charte.t("📷 ", Charte.OR).append(Telephone.boutons("Ouvrir la page d'envoi", "url:" + url, "#D8B66A")));
+    }
+
+    // --- Agenda ----------------------------------------------------------------------------
+    static JsonObject agenda(ServerPlayer p) {
+        JsonObject d = AGENDA.get(Telephone.cle(p));
+        JsonArray items = d != null && d.has("items") ? d.getAsJsonArray("items") : new JsonArray();
+        JsonArray sans = d != null && d.has("sans_date") ? d.getAsJsonArray("sans_date") : new JsonArray();
+        JsonArray corps = new JsonArray();
+        JsonArray b = new JsonArray();
+        if (items.isEmpty()) corps.add(Menus.ligne(Menus.texte("Aucune tenue datée à venir.", Menus.PIERRE)));
+        for (JsonElement el : items) {
+            JsonObject c = el.getAsJsonObject();
+            corps.add(Menus.objetPack("app_agenda", Menus.assembler(Menus.texteGras(Menus.s(c, "titre", "?"), Menus.OR),
+                    Menus.texte("  " + Menus.s(c, "dans", ""), "#7BD88F"),
+                    Menus.texte("\n" + Menus.s(c, "date", "") + " · ✔ " + Menus.s(c, "oui", "0") + " · ~ " + Menus.s(c, "peut", "0"),
+                            Menus.IVOIRE)), 16, 16));
+            String id = Menus.s(c, "id", "0");
+            b.add(Menus.bouton("✔ Présent · " + Menus.raccourcir(Menus.s(c, "titre", "?"), 14), Menus.ARCANE, "rsvp", id + ":oui", 150));
+            b.add(Menus.bouton("~ Peut-être", Menus.IVOIRE, "rsvp", id + ":peut", 150));
+        }
+        for (JsonElement el : sans) {
+            JsonObject c = el.getAsJsonObject();
+            corps.add(Menus.ligne(Menus.assembler(Menus.texte("◇ " + Menus.s(c, "titre", "?"), Menus.IVOIRE),
+                    Menus.texte("  " + Menus.s(c, "quand", "") + " (sans date précise)", Menus.PIERRE))));
+        }
+        corps.add(Menus.ligne(Menus.texte("Rappel à l'écran et sur Discord 10 minutes avant chaque tenue datée. "
+                + "Date à donner au format JJ/MM HH:MM en convoquant.", Menus.PIERRE)));
+        b.add(Menus.bouton("✦ Convoquer l'Atelier", Menus.OR, "form_convocation", null, 150));
+        return Telephone.appFenetre("🗓 Agenda", "app_agenda", Telephone.entete("Agenda de la Loge", "Les prochaines tenues"),
+                corps, b, 2);
+    }
+
+    // --- Banque -------------------------------------------------------------------------------
+    static JsonObject banque(ServerPlayer p) {
+        JsonObject d = BANQUE.get(Telephone.cle(p));
+        String unite = d != null ? Menus.s(d, "unite", "écus") : "écus";
+        JsonArray corps = new JsonArray();
+        corps.add(Menus.objetPack("app_banque", Menus.assembler(Menus.texteGras((d != null ? Menus.s(d, "solde", "0") : "…") + " " + unite, Menus.OR),
+                Menus.texte("\n1 émeraude déposée = 1 " + unite.replaceAll("s$", "") + " · émeraudes en poche : "
+                        + compter(p), Menus.PIERRE)), 16, 16));
+        if (d != null && d.has("mouvements")) {
+            JsonArray t = new JsonArray();
+            for (JsonElement el : d.getAsJsonArray("mouvements")) {
+                JsonObject m = el.getAsJsonObject();
+                boolean entrant = m.has("entrant") && m.get("entrant").getAsBoolean();
+                t.add(Menus.texte((t.isEmpty() ? "" : "\n") + Menus.s(m, "texte", ""), entrant ? "#7BD88F" : Menus.IVOIRE));
+                t.add(Menus.texte("  " + Menus.s(m, "quand", ""), Menus.BRONZE_HEX));
+            }
+            if (!t.isEmpty()) corps.add(Menus.ligne(t));
+        }
+        JsonArray champs = new JsonArray();
+        champs.add(Menus.champ("montant", "Montant", 9, false));
+        champs.add(Menus.champ("vers", "Virement : à qui (pseudo, personnage, Discord)", 40, false));
+        champs.add(Menus.champ("motif", "Motif du virement (facultatif)", 80, false));
+        JsonArray b = new JsonArray();
+        b.add(Menus.boutonFormulaire("⬇ Déposer", "#7BD88F", "banque_depot"));
+        b.add(Menus.boutonFormulaire("⬆ Retirer", Menus.IVOIRE, "banque_retrait"));
+        b.add(Menus.boutonFormulaire("➤ Virer", Menus.OR, "banque_virement"));
+        JsonObject fen = Telephone.appFenetre("◈ Banque de la Loge", "app_banque", Telephone.entete("Banque de la Loge",
+                "Dépôts et retraits en émeraudes · virements vers tous"), corps, b, 3);
+        fen.add("inputs", champs);
+        return fen;
+    }
+
+    static int compter(ServerPlayer p) {
+        int n = 0;
+        var inv = p.getInventory();
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            ItemStack st = inv.getItem(i);
+            if (st.is(Items.EMERALD) && !st.has(net.minecraft.core.component.DataComponents.CUSTOM_DATA)) n += st.getCount();
+        }
+        return n;
+    }
+
+    /** Retire n emeraudes de l'inventaire et renvoie combien ont vraiment ete retirees. */
+    static int prendre(ServerPlayer p, int n) {
+        int reste = n;
+        var inv = p.getInventory();
+        for (int i = 0; i < inv.getContainerSize() && reste > 0; i++) {
+            ItemStack st = inv.getItem(i);
+            if (st.is(Items.EMERALD) && !st.has(net.minecraft.core.component.DataComponents.CUSTOM_DATA)) {
+                int k = Math.min(reste, st.getCount());
+                st.shrink(k);
+                reste -= k;
+            }
+        }
+        p.inventoryMenu.sendAllDataToRemote();
+        return n - reste;
+    }
+
+    private static int montant(Tag payload) {
+        try {
+            return Math.max(0, Integer.parseInt(Telephone.champ(payload, "montant").trim()));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    // --- Aiguillage ----------------------------------------------------------------------------
+    static final java.util.Set<String> ACTIONS = java.util.Set.of("app_photo", "app_agenda", "app_banque", "banque_depot",
+            "banque_retrait", "banque_virement", "groupe_form", "groupe_creer", "ligne_discord", "pack_installer");
+
+    static void action(ServerPlayer p, String action, Tag payload) {
+        switch (action) {
+            case "app_photo" -> {
+                LeFaconneur.envoyer("photo_lien", p, null);
+                p.sendSystemMessage(Charte.murmure("📷 Préparation de ton lien d'envoi…"));
+            }
+            case "app_agenda" -> {
+                LeFaconneur.envoyer("agenda_request", p, null);
+                Telephone.attendre(p, "agenda");
+            }
+            case "app_banque" -> {
+                LeFaconneur.envoyer("banque_request", p, null);
+                Telephone.attendre(p, "banque");
+            }
+            case "banque_depot" -> {
+                int n = Math.min(montant(payload), compter(p));
+                if (n <= 0) {
+                    p.sendSystemMessage(Charte.alerte("Aucune émeraude à déposer (ou montant vide)."));
+                    return;
+                }
+                int pris = prendre(p, n);
+                LeFaconneur.envoyer("banque_depot", p, j -> j.addProperty("montant", pris));
+                p.sendSystemMessage(Charte.murmure("◈ " + pris + " émeraude(s) déposée(s) à la Banque de la Loge."));
+                Telephone.bip(p, "minecraft:block.amethyst_block.resonate", 1.4);
+                Telephone.attendre(p, "banque");
+            }
+            case "banque_retrait" -> {
+                int n = montant(payload);
+                if (n <= 0 || n > 2304) {
+                    p.sendSystemMessage(Charte.alerte("Montant entre 1 et 2304."));
+                    return;
+                }
+                LeFaconneur.envoyer("banque_retrait", p, j -> j.addProperty("montant", n));
+                Telephone.attendre(p, "banque");
+            }
+            case "banque_virement" -> {
+                int n = montant(payload);
+                String vers = Telephone.champ(payload, "vers");
+                if (n <= 0 || vers.isBlank()) {
+                    p.sendSystemMessage(Charte.alerte("Indique un montant et un destinataire."));
+                    return;
+                }
+                LeFaconneur.envoyer("banque_virement", p, j -> {
+                    j.addProperty("montant", n);
+                    j.addProperty("vers", vers);
+                    j.addProperty("motif", Telephone.champ(payload, "motif"));
+                });
+                Telephone.attendre(p, "banque");
+            }
+            case "groupe_form" -> Menus.ouvrir(LeFaconneur.serveur, p, formulaireGroupe());
+            case "groupe_creer" -> {
+                LeFaconneur.envoyer("groupe_creer", p, j -> {
+                    j.addProperty("nom", Telephone.champ(payload, "nom"));
+                    j.addProperty("membres", Telephone.champ(payload, "membres"));
+                });
+                Telephone.attendre(p, "sms");
+            }
+            case "ligne_discord" -> Appels.ligneDiscord(p);
+            case "pack_installer" -> Telephone.proposerPack(p, true);
+            default -> { }
+        }
+    }
+
+    /** Messages du bot propres a la v3.5. */
+    static boolean messageDuBot(String type, JsonObject json) {
+        String pseudo = Menus.s(json, "player", "");
+        String k = pseudo.toLowerCase(Locale.ROOT);
+        ServerPlayer p = Telephone.joueur(pseudo);
+        switch (type) {
+            case "agenda_data" -> {
+                AGENDA.put(k, json);
+                Telephone.donneesRecues(pseudo, "agenda");
+            }
+            case "banque_data" -> {
+                BANQUE.put(k, json);
+                Telephone.donneesRecues(pseudo, "banque");
+            }
+            case "banque_donner" -> {
+                int n = json.has("montant") ? json.get("montant").getAsInt() : 0;
+                if (p != null && n > 0) {
+                    LeFaconneur.executer("give " + pseudo + " minecraft:emerald " + n);
+                    p.sendSystemMessage(Charte.murmure("◈ " + n + " émeraude(s) retirée(s) de la Banque de la Loge."));
+                    Telephone.bip(p, "minecraft:entity.experience_orb.pickup", 1.2);
+                }
+            }
+            case "photo_lien" -> {
+                if (p != null) photo(p, Menus.s(json, "url", ""));
+            }
+            case "rappel" -> {
+                for (ServerPlayer x : Telephone.enLigne()) {
+                    Hud.toast(x, "agenda", "⏰ " + Menus.s(json, "titre", "Tenue"), Menus.s(json, "text", ""));
+                    x.sendSystemMessage(Charte.annonce("⏰ " + Menus.s(json, "titre", "Tenue"), Menus.s(json, "text", "")));
+                    Telephone.bip(x, "minecraft:block.bell.use", 1.0);
+                }
+            }
+            default -> {
+                return false;
+            }
+        }
+        return true;
+    }
+}

@@ -289,8 +289,28 @@ final class Menus {
                     .getOrThrow();
             joueur.openDialog(Holder.direct(dialogue));
         } catch (Exception e) {
-            LeFaconneur.LOG.error("[LeFaconneur] Fenetre invalide : {}", e.getMessage());
-            joueur.sendSystemMessage(Charte.alerte("Le menu n'a pas pu s'ouvrir : " + e.getMessage()));
+            String sans = json.toString().replace("\"minecraft:player_head\"", "\"minecraft:name_tag\"");
+            try {
+                JsonObject repli = com.google.gson.JsonParser.parseString(sans).getAsJsonObject();
+                stripProfils(repli);
+                Dialog d2 = Dialog.DIRECT_CODEC.parse(serveur.registryAccess().createSerializationContext(JsonOps.INSTANCE), repli)
+                        .getOrThrow();
+                joueur.openDialog(Holder.direct(d2));
+                Telephone.erreur("fenetre (repli sans tetes)", e);
+            } catch (Exception e2) {
+                Telephone.erreur("fenetre", e);
+                joueur.sendSystemMessage(Charte.alerte("Le menu n'a pas pu s'ouvrir. /atelier diagnostic pour les détails."));
+            }
+        }
+    }
+
+    private static void stripProfils(JsonElement e) {
+        if (e.isJsonObject()) {
+            JsonObject o = e.getAsJsonObject();
+            o.remove("minecraft:profile");
+            for (var en : o.entrySet()) stripProfils(en.getValue());
+        } else if (e.isJsonArray()) {
+            for (JsonElement x : e.getAsJsonArray()) stripProfils(x);
         }
     }
 
@@ -479,7 +499,8 @@ final class Menus {
     static JsonArray champsConvocation() {
         JsonArray c = new JsonArray();
         c.add(champ("titre", "Titre", 100, false));
-        c.add(champ("quand", "Quand", 60, false));
+        c.add(champ("quand", "Quand (texte libre)", 60, false));
+        c.add(champ("date", "Date pour l'agenda : JJ/MM HH:MM (rappel 10 min avant)", 20, false));
         c.add(champ("details", "Détails (facultatif)", 800, true));
         return c;
     }
