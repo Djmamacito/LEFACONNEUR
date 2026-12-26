@@ -79,7 +79,7 @@ final class Telephone {
     }
 
     /** Depuis la 3.5 le pack n'est plus impose : on refait passer l'epreuve de l'Oeil a tout le monde une fois. */
-    static final int EPREUVE = 38;
+    static final int EPREUVE = 39;
 
     private static Map<String, Prefs> prefs = new HashMap<>();
 
@@ -482,7 +482,7 @@ final class Telephone {
         JsonArray corps = new JsonArray();
         corps.add(Menus.ligne(Menus.texte("Avant d'allumer ton téléphone, l'épreuve de l'Œil :", Menus.IVOIRE)));
         JsonObject sceau = new JsonObject();
-        sceau.addProperty("text", "\uE4F8" + "\n ".repeat(5)); // sonde : n'existe que dans le pack 3.8
+        sceau.addProperty("text", "\uE4F9" + "\n ".repeat(5)); // sonde : uniquement dans le pack 3.8.1
         sceau.addProperty("font", "lefaconneur:ui");
         sceau.addProperty("color", "#FFFFFF");
         corps.add(Menus.ligne(sceau));
