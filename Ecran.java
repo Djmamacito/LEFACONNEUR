@@ -49,6 +49,13 @@ final class Ecran {
     private int revele = 99;          // rangees d'icones deja apparues (animation d'ouverture)
     private boolean anime = true;
     private Runnable aLaFermeture;
+    private String bandeau;
+
+    /** Titre de l'appli dessine sur la carte d'en-tete (rangee 0, cases 1 a 7) : ces cases restent libres. */
+    Ecran bandeau(String app) {
+        this.bandeau = Glyphes.index(app) >= 0 ? app : null;
+        return this;
+    }
 
     Ecran sansAnimation() {
         anime = false;
@@ -113,13 +120,20 @@ final class Ecran {
     private Component composer() {
         if (!images || fond == null) return titre;
         StringBuilder sb = new StringBuilder("\uF001").append(fond).append("\uF002");
+        int image = revele;
+        if (bandeau != null && image >= 0) {
+            int dx = 18 + (image >= 99 ? 0 : -Math.max(0, 3 - image) * 8);
+            sb.append(Glyphes.decale(dx)).append((char) (0xE900 + Glyphes.index(bandeau))).append(Glyphes.decale(-(dx + 125)));
+        }
         for (int i = 0; i < 54; i++) {
             int idx = Glyphes.index(glyphe(objets.get(i)));
-            if (idx < 0 || i / 9 > revele) continue;
-            int dx = 18 * (i % 9);
+            if (idx < 0 || i / 9 > image) continue;
+            // calque anime : chaque rangee glisse depuis la droite
+            int glisse = image >= 99 ? 0 : Math.max(0, i / 9 + 2 - image) * 6;
+            int dx = 18 * (i % 9) + glisse;
             sb.append(Glyphes.decale(dx)).append(Glyphes.icone(i / 9, idx)).append(Glyphes.decale(-(dx + 17)));
         }
-        if (revele >= 5) for (var en : pastilles.entrySet()) {
+        if (revele >= 99) for (var en : pastilles.entrySet()) {
             int i = en.getKey();
             int dx = 18 * (i % 9) + 9;
             sb.append(Glyphes.decale(dx)).append(Glyphes.badge(i / 9, en.getValue())).append(Glyphes.decale(-(dx + 11)));
@@ -165,10 +179,10 @@ final class Ecran {
         }, t));
         if (animer) {
             // Ouverture animee : les rangees d'icones apparaissent de haut en bas, puis les pastilles
-            for (int f = 0; f <= 6; f++) {
+            for (int f = 0; f <= 8; f++) {
                 final int ff = f;
-                Telephone.plus_tard(45L * (f + 1), () -> {
-                    revele = ff == 6 ? 99 : ff;
+                Telephone.plus_tard(40L * (f + 1), () -> {
+                    revele = ff == 8 ? 99 : ff;
                     retitrer();
                 });
             }

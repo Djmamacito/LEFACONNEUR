@@ -63,7 +63,7 @@ final class Rendu {
         int longueur = String.join(" ", lignes).length();
         if (longueur > 900 && actions.size() <= 2) return false; // page de lecture : la fenetre est plus lisible
 
-        Ecran e = Ecran.nouveau().titre(p, Apps.fondListe(p), "  " + Menus.raccourcir(titre, 26));
+        Ecran e = Ecran.nouveau().titre(p, Apps.fondListe(p), "  " + Menus.raccourcir(titre, 26)).bandeau(icone);
         String entete = lignes.isEmpty() ? "" : lignes.get(0);
         e.poser(0, Ecran.icone(p, icone, titre, Menus.OR, entete), null);
         if (lignes.size() > 1 || longueur > 60) {

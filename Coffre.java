@@ -294,7 +294,7 @@ final class Coffre {
 
     // --- Radio dessinee : les vrais disques ----------------------------------------------------
     static void radioEcran(ServerPlayer p) {
-        Ecran e = Ecran.nouveau().titre(p, Apps.fondListe(p), "  ♫ Radio du Temple");
+        Ecran e = Ecran.nouveau().titre(p, Apps.fondListe(p), "  ♫ Radio du Temple").bandeau("radio");
         e.poser(0, Ecran.icone(p, "radio", "Radio du Temple", Menus.OR, "Seul toi l'entends.",
                 "Volume : curseur « Juke-box / blocs musicaux »."), null);
         int i = 10;

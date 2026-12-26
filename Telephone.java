@@ -438,6 +438,7 @@ final class Telephone {
         LeFaconneur.ORIGINE.put(cle(p), "telephone");
         LeFaconneur.envoyer("reglages_request", p, null);
         LeFaconneur.envoyer("menu_request", p, null);
+        LeFaconneur.envoyer("banque_request", p, null);
         LeFaconneur.envoyer("tv_request", null, null);
         bip(p, images(p) ? "lefaconneur:ui.allumer" : "minecraft:block.amethyst_block.chime", 1.2);
         LeFaconneur.executer("execute at " + nom(p) + " run particle minecraft:electric_spark ~ ~1.2 ~ 0.25 0.2 0.25 0.05 6");

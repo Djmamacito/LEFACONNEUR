@@ -55,8 +55,8 @@ final class Apps {
         String meteo = monde.isThundering() ? "Orage" : monde.isRaining() ? "Pluie" : "Ciel clair";
         Telephone.Prefs pr = Telephone.prefs(p);
 
-        Ecran e = Ecran.nouveau().titre(p, fondAccueil(p), "  " + heure
-                + (Telephone.images(p) ? "" : "                    " + (nonLus > 0 ? "🔔 " + nonLus : "")));
+        Ecran e = Ecran.nouveau().titre(p, fondAccueil(p), "  " + heure + "   ◈ " + soldeCourt(p)
+                + (Telephone.images(p) ? "" : "        " + (nonLus > 0 ? "🔔 " + nonLus : "")));
         e.action(0, Ecran.tete(Telephone.nom(p), f != null ? Menus.s(f, "nom", Telephone.nom(p)) : Telephone.nom(p), Menus.OR,
                 f != null ? Menus.s(f, "grade_romain", "I") + " · " + Menus.s(f, "grade", "") : "Pas encore de fiche",
                 pr.statut.isEmpty() ? "" : "« " + pr.statut + " »", "Clic : ma fiche"), "fiche", null);
@@ -104,14 +104,15 @@ final class Apps {
 
     // --- Contacts dessines ---------------------------------------------------------------------
     static void contacts(ServerPlayer p) {
-        Ecran e = Ecran.nouveau().titre(p, fondListe(p), "  ♥ Contacts");
+        Ecran e = Ecran.nouveau().titre(p, fondListe(p), "  ♥ Contacts").bandeau("contacts");
+        e.poser(0, Ecran.icone(p, "contacts", "Contacts", Menus.OR, "Clic gauche : appeler · clic droit : écrire"), null);
         List<String> l = Appels.mesContacts(p);
-        for (int i = 0; i < l.size() && i < 45; i++) {
+        for (int i = 0; i < l.size() && i < 36; i++) {
             String c = l.get(i);
             ServerPlayer x = Telephone.joueur(c);
             Telephone.Prefs pr = Telephone.prefs(c);
             boolean mutuel = x != null && Appels.seSuivent(p, x);
-            e.poser(i, Ecran.tete(c, c, x != null ? "#7BD88F" : Menus.IVOIRE, x != null ? "● en ligne" : "○ absent",
+            e.poser(9 + i, Ecran.tete(c, c, x != null ? "#7BD88F" : Menus.IVOIRE, x != null ? "● en ligne" : "○ absent",
                     pr != null && !pr.statut.isEmpty() ? "« " + pr.statut + " »" : "",
                     "Clic gauche : appeler", "Clic droit : écrire", mutuel ? "Maj + clic : boussole" : ""), clic -> {
                 if (clic.maj() && mutuel) Appels.suivre(clic.joueur(), c);
@@ -135,8 +136,9 @@ final class Apps {
     static void messages(ServerPlayer p) {
         JsonObject d = Telephone.SMS.get(Telephone.cle(p));
         JsonArray fils = d != null && d.has("fils") ? d.getAsJsonArray("fils") : new JsonArray();
-        Ecran e = Ecran.nouveau().titre(p, fondListe(p), "  ✉ Messages");
-        int i = 0;
+        Ecran e = Ecran.nouveau().titre(p, fondListe(p), "  ✉ Messages").bandeau("messages");
+        e.poser(0, Ecran.icone(p, "messages", "Messages", Menus.OR, "Privés, groupes et Discord"), null);
+        int i = 9;
         for (JsonElement el : fils) {
             if (i >= 45) break;
             JsonObject f = el.getAsJsonObject();
@@ -168,6 +170,11 @@ final class Apps {
         e.ouvrir(p);
     }
 
+    static String soldeCourt(ServerPlayer p) {
+        JsonObject b = BANQUE.get(Telephone.cle(p));
+        return b == null ? "…" : Menus.s(b, "solde", "0") + " " + Menus.s(b, "unite", "écus");
+    }
+
     static int smsNonLus(ServerPlayer p) {
         JsonObject d = Telephone.SMS.get(Telephone.cle(p));
         if (d == null || !d.has("fils")) return 0;
@@ -185,8 +192,9 @@ final class Apps {
     static void notifs(ServerPlayer p) {
         JsonObject d = Telephone.NOTIFS.get(Telephone.cle(p));
         JsonArray items = d != null && d.has("items") ? d.getAsJsonArray("items") : new JsonArray();
-        Ecran e = Ecran.nouveau().titre(p, fondListe(p), "  🔔 Notifications");
-        int i = 0;
+        Ecran e = Ecran.nouveau().titre(p, fondListe(p), "  🔔 Notifications").bandeau("notifs");
+        e.poser(0, Ecran.icone(p, "notifs", "Notifications", Menus.OR, "Appels manqués, messages, répondeur"), null);
+        int i = 9;
         for (JsonElement el : items) {
             if (i >= 45) break;
             JsonObject n = el.getAsJsonObject();
@@ -228,14 +236,15 @@ final class Apps {
     // --- Appels dessines (v3.6) --------------------------------------------------------------------
     static void appels(ServerPlayer p) {
         java.util.Set<String> g = Appels.groupe(p);
-        Ecran e = Ecran.nouveau().titre(p, fondListe(p), g != null ? "  ✆ Ligne ouverte · " + g.size() : "  ✆ Appels");
-        int i = 0;
+        Ecran e = Ecran.nouveau().titre(p, fondListe(p), g != null ? "  ✆ Ligne ouverte · " + g.size() : "  ✆ Appels").bandeau("appels");
+        e.poser(0, Ecran.icone(p, "appels", "Appels", Menus.OR, "Clic : appeler · clic droit : écrire"), null);
+        int i = 9;
         if (g != null) {
             for (String m : g) {
-                if (i >= 9) break;
+                if (i >= 18) break;
                 e.poser(i++, Ecran.tete(Appels.nomDe(m), "✆ " + Appels.nomDe(m), "#7BD88F", "Sur la ligne"), null);
             }
-            i = 9;
+            i = 18;
         }
         for (ServerPlayer autre : Telephone.enLigne()) {
             if (i >= 45) break;
@@ -247,7 +256,7 @@ final class Apps {
                 else Appels.appeler(c.joueur(), n);
             });
         }
-        if (i == 0) e.poser(22, Ecran.icone(p, "appels", "Personne d'autre dans le Temple", Menus.PIERRE,
+        if (i == 9) e.poser(22, Ecran.icone(p, "appels", "Personne d'autre dans le Temple", Menus.PIERRE,
                 "Appelle un membre Discord, ou laisse un message à un contact."), null);
         barre(e, p);
         e.action(47, Ecran.controle(p, "lien", Items.ECHO_SHARD, "◈ Membre Discord…", Menus.ARCANE, "Il reçoit un MP avec Répondre"),
@@ -273,6 +282,55 @@ final class Apps {
     }
 
     // --- Photo -----------------------------------------------------------------------------
+    // --- Appli Photo dessinee (v3.8) : deux cameras, puis publication ---------------------------
+    static void photoEcran(ServerPlayer p) {
+        Ecran e = Ecran.nouveau().titre(p, fondVitrine(p), "  📷 Photo");
+        e.poser(13, Ecran.icone(p, "photo", "Appareil photo de la Loge", Menus.OR,
+                "1. Choisis une caméra : ta vue bascule 7 secondes.", "2. Pendant le décompte, F1 masque l'interface, F2 capture.",
+                "3. Publie la capture : Fil photo ou salon principal."), null);
+        e.poser(29, Ecran.controle(p, "photo", Items.SPYGLASS, "📷 Caméra avant", Menus.OR, "Ce que tu regardes, sans ta main"),
+                c -> Camera.prendre(c.joueur(), false));
+        e.poser(31, Ecran.controle(p, "contacts", Items.PLAYER_HEAD, "🤳 Selfie", Menus.OR, "La caméra face à toi, à bout de bras.",
+                "Bouge la souris pour prendre la pose !"), c -> Camera.prendre(c.joueur(), true));
+        e.poser(33, Ecran.controle(p, "pack", Items.PAPER, "⬆ Publier une capture", Menus.IVOIRE,
+                "Clic gauche : Fil photo (Galerie)", "Clic droit : salon principal"),
+                c -> Camera.publier(c.joueur(), c.droit() ? "principal" : "fil"));
+        e.poser(39, Ecran.controle(p, "contenus", Items.ITEM_FRAME, "🖼 Fil photo", Menus.IVOIRE, "Publier dans la Galerie Discord"),
+                c -> Camera.publier(c.joueur(), "fil"));
+        e.poser(41, Ecran.controle(p, "messages", Items.OAK_SIGN, "💬 Salon principal", Menus.IVOIRE, "Publier dans le salon principal"),
+                c -> Camera.publier(c.joueur(), "principal"));
+        barre(e, p);
+        e.ouvrir(p);
+    }
+
+    static void photo(ServerPlayer p, String url, String dest) {
+        boolean principal = "principal".equals(dest);
+        p.sendSystemMessage(Charte.t("📷 ", Charte.OR).append(Telephone.boutons(
+                principal ? "Choisir la capture · salon principal" : "Choisir la capture · Fil photo", "url:" + url, "#D8B66A")));
+        Hud.toast(p, "photo", "📷 Lien prêt", "Clique dans le chat pour choisir ta capture");
+        JsonObject fen = photoFenetre(url, principal);
+        fen.addProperty("lf_dialogue", true);
+        Menus.ouvrir(LeFaconneur.serveur, p, fen);
+    }
+
+    static JsonObject photoFenetre(String url, boolean principal) {
+        JsonArray corps = new JsonArray();
+        corps.add(Menus.ligne(Menus.texte("Ta capture est dans le dossier « screenshots » de Minecraft. Ouvre la page, choisis "
+                + "l'image, ajoute une légende : elle part " + (principal ? "dans le salon principal." : "dans le Fil photo (Galerie)."),
+                Menus.IVOIRE)));
+        corps.add(Menus.ligne(Menus.texte("Lien personnel, valable 30 minutes, une photo.", Menus.PIERRE)));
+        JsonArray b = new JsonArray();
+        JsonObject ouvrir = new JsonObject();
+        ouvrir.add("label", Menus.texte("📷 Ouvrir la page d'envoi", Menus.OR));
+        ouvrir.addProperty("width", 200);
+        JsonObject act = new JsonObject();
+        act.addProperty("type", "open_url");
+        act.addProperty("url", url);
+        ouvrir.add("action", act);
+        b.add(ouvrir);
+        return Telephone.appFenetre("📷 Photo", "app_photo", Telephone.entete("Photo", "Publier une capture"), corps, b, 1);
+    }
+
     static void photo(ServerPlayer p, String url) {
         JsonArray corps = new JsonArray();
         corps.add(Menus.objetPack("app_photo", Menus.assembler(Menus.texteGras("Ta photo dans la Galerie\n", Menus.OR),
@@ -362,7 +420,7 @@ final class Apps {
         String unite = d != null ? Menus.s(d, "unite", "écus") : "écus";
         String solde = d != null ? Menus.s(d, "solde", "0") : "…";
         int poche = compter(p);
-        Ecran e = Ecran.nouveau().titre(p, fondListe(p), "  ◈ Banque · " + solde + " " + unite);
+        Ecran e = Ecran.nouveau().titre(p, fondListe(p), "  ◈ Banque · " + solde + " " + unite).bandeau("banque");
         List<String> mv = new java.util.ArrayList<>();
         if (d != null && d.has("mouvements")) for (JsonElement el : d.getAsJsonArray("mouvements")) {
             JsonObject m = el.getAsJsonObject();
@@ -487,10 +545,7 @@ final class Apps {
 
     static void action(ServerPlayer p, String action, Tag payload) {
         switch (action) {
-            case "app_photo" -> {
-                LeFaconneur.envoyer("photo_lien", p, null);
-                p.sendSystemMessage(Charte.murmure("📷 Préparation de ton lien d'envoi…"));
-            }
+            case "app_photo" -> photoEcran(p);
             case "app_agenda" -> {
                 LeFaconneur.envoyer("agenda_request", p, null);
                 Telephone.attendre(p, "agenda");
@@ -571,7 +626,14 @@ final class Apps {
                 }
             }
             case "photo_lien" -> {
-                if (p != null) photo(p, Menus.s(json, "url", ""));
+                if (p == null) return true;
+                String url = Menus.s(json, "url", "");
+                if (json.has("pret") && !json.get("pret").getAsBoolean() || !url.startsWith("http")) {
+                    p.sendSystemMessage(Charte.alerte("Le bot n'a pas d'adresse publique (adresse_publique dans config.json) : "
+                            + "la page d'envoi n'est pas joignable."));
+                    return true;
+                }
+                photo(p, url, Menus.s(json, "dest", "fil"));
             }
             case "rappel" -> {
                 for (ServerPlayer x : Telephone.enLigne()) {

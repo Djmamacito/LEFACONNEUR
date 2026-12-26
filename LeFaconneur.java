@@ -133,6 +133,7 @@ public final class LeFaconneur {
         if (event.getEntity() instanceof ServerPlayer joueur) {
             envoyer("leave", joueur, null);
             EN_ATTENTE.remove(cle(joueur));
+            Camera.finir(joueur);
             Telephone.deconnexion(joueur);
         }
     }
@@ -196,6 +197,22 @@ public final class LeFaconneur {
                     }
                     return Command.SINGLE_SUCCESS;
                 }))
+                .then(Commands.literal("photo").executes(ctx -> {
+                    Apps.photoEcran(ctx.getSource().getPlayerOrException());
+                    return Command.SINGLE_SUCCESS;
+                }).then(Commands.literal("avant").executes(ctx -> {
+                    Camera.prendre(ctx.getSource().getPlayerOrException(), false);
+                    return Command.SINGLE_SUCCESS;
+                })).then(Commands.literal("selfie").executes(ctx -> {
+                    Camera.prendre(ctx.getSource().getPlayerOrException(), true);
+                    return Command.SINGLE_SUCCESS;
+                })).then(Commands.literal("fil").executes(ctx -> {
+                    Camera.publier(ctx.getSource().getPlayerOrException(), "fil");
+                    return Command.SINGLE_SUCCESS;
+                })).then(Commands.literal("principal").executes(ctx -> {
+                    Camera.publier(ctx.getSource().getPlayerOrException(), "principal");
+                    return Command.SINGLE_SUCCESS;
+                })))
                 .then(Commands.literal("marche").executes(ctx -> {
                     Marche.ecran(ctx.getSource().getPlayerOrException(), 0, false);
                     return Command.SINGLE_SUCCESS;
@@ -570,6 +587,11 @@ public final class LeFaconneur {
         {
             if (Marche.ACTIONS.contains(action)) {
                 Marche.action(joueur, action, payload);
+                return;
+            }
+            // v3.8 : Banque, Photo, Agenda, Groupes... (oublies de la liste depuis la 3.5 : boutons sans effet)
+            if (Apps.ACTIONS.contains(action)) {
+                Apps.action(joueur, action, payload);
                 return;
             }
             if (Telephone.ACTIONS.contains(action)) {

@@ -101,10 +101,10 @@ final class Marche {
         int pages = Math.max(1, (l.size() + 35) / 36);
         int pg = Math.max(0, Math.min(page, pages - 1));
         Ecran e = Ecran.nouveau().titre(p, Apps.fondListe(p), "  ◈ " + (miennes ? "Mes ventes" : "Marché de la Loge")
-                + (pages > 1 ? " · " + (pg + 1) + "/" + pages : ""));
+                + (pages > 1 ? " · " + (pg + 1) + "/" + pages : "")).bandeau("marche");
         e.poser(0, Ecran.icone(p, "marche", miennes ? "Mes ventes" : "Le Marché de la Loge", Menus.OR,
                 "Objets réels, payés en écus depuis la Banque.", l.size() + " offre" + (l.size() > 1 ? "s" : "")), null);
-        e.action(4, Ecran.icone(p, "banque", "◈ Ma banque", Menus.IVOIRE, "Solde, dépôts, retraits, virements"), "app_banque", null);
+        e.action(47, Ecran.icone(p, "banque", "◈ Ma banque", Menus.IVOIRE, "Solde, dépôts, retraits, virements"), "app_banque", null);
         e.poser(8, Ecran.controle(p, "ajouter", Items.EMERALD, "➕ Vendre l'objet en main", "#7BD88F",
                 "Tiens l'objet, clique ici, choisis le prix.", "La Loge le garde jusqu'à la vente."), c -> vendre(c.joueur()));
         int i = 9;
