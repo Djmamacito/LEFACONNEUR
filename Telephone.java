@@ -583,6 +583,7 @@ final class Telephone {
         JsonObject fen = Menus.fenetre(titre, tout, null, boutons, colonnes, false);
         fen.add("title", Menus.titre(titre, "ecran", Menus.OR));
         fen.add("exit_action", Menus.bouton("◁ Retour", Menus.PIERRE, "retour", null, 120));
+        fen.addProperty("lf_icone", icone);
         return fen;
     }
 
@@ -621,6 +622,14 @@ final class Telephone {
     }
 
     static void ouvrirVue(ServerPlayer p, String vue) {
+        if (vue.equals("banque") && images(p)) {
+            try {
+                Apps.banqueEcran(p);
+                return;
+            } catch (Exception e) {
+                erreur("banque", e);
+            }
+        }
         if (vue.equals("notifs")) {
             try {
                 Apps.notifs(p);
@@ -844,6 +853,7 @@ final class Telephone {
 
     // --- Messages du bot ----------------------------------------------------------------------
     static boolean messageDuBot(String type, JsonObject json) {
+        if (Marche.messageDuBot(type, json)) return true;
         if (Apps.messageDuBot(type, json)) return true;
         String pseudo = Menus.s(json, "player", "");
         String k = pseudo.toLowerCase(Locale.ROOT);

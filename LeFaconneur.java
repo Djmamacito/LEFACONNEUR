@@ -57,6 +57,7 @@ public final class LeFaconneur {
         NeoForge.EVENT_BUS.addListener(LeFaconneur::clicJoueur);
         NeoForge.EVENT_BUS.addListener(LeFaconneur::clicBloc);
         NeoForge.EVENT_BUS.addListener(LeFaconneur::clicTele);
+        NeoForge.EVENT_BUS.addListener(LeFaconneur::clicEtal);
         NeoForge.EVENT_BUS.addListener(LeFaconneur::coupTele);
         NeoForge.EVENT_BUS.addListener(LeFaconneur::objetsALaMort);
         NeoForge.EVENT_BUS.addListener(LeFaconneur::objetsAuRetour);
@@ -70,6 +71,7 @@ public final class LeFaconneur {
         Telephone.chargerSucces();
         Appels.charger();
         Coffre.charger();
+        Marche.charger();
         Reglages reglages = Reglages.charger();
         dimensions = new Dimensions();
         if (reglages.secret.isBlank()) {
@@ -194,6 +196,17 @@ public final class LeFaconneur {
                     }
                     return Command.SINGLE_SUCCESS;
                 }))
+                .then(Commands.literal("marche").executes(ctx -> {
+                    Marche.ecran(ctx.getSource().getPlayerOrException(), 0, false);
+                    return Command.SINGLE_SUCCESS;
+                }))
+                .then(Commands.literal("etal").executes(ctx -> {
+                    Marche.poserEtal(ctx.getSource().getPlayerOrException());
+                    return Command.SINGLE_SUCCESS;
+                }).then(Commands.literal("retirer").executes(ctx -> {
+                    Marche.retirerEtal(ctx.getSource().getPlayerOrException());
+                    return Command.SINGLE_SUCCESS;
+                })))
                 .then(Commands.literal("tel").executes(ctx -> {
                     Telephone.allumer(ctx.getSource().getPlayerOrException());
                     return Command.SINGLE_SUCCESS;
@@ -324,6 +337,14 @@ public final class LeFaconneur {
         else Television.zapper(joueur, t);
     }
 
+    private static void clicEtal(PlayerInteractEvent.EntityInteract event) {
+        if (event.getHand() != InteractionHand.MAIN_HAND || !(event.getEntity() instanceof ServerPlayer joueur)) return;
+        if (Marche.clic(joueur, event.getTarget().entityTags())) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.SUCCESS);
+        }
+    }
+
     private static void coupTele(AttackEntityEvent event) {
         if (!(event.getEntity() instanceof ServerPlayer joueur)) return;
         Television.Poste t = Television.trouver(event.getTarget().entityTags());
@@ -361,6 +382,10 @@ public final class LeFaconneur {
         else ouvrirGrimoire(joueur);
     }
     /** Demande les donnees fraiches au bot, puis ouvre la fenetre voulue. */
+    static boolean relie() {
+        return lien != null && lien.estRelie();
+    }
+
     static void demander(ServerPlayer joueur, String vue) {
         if (lien != null && lien.estRelie()) {
             String k = cle(joueur);
@@ -537,7 +562,16 @@ public final class LeFaconneur {
         if (joueur == null || serveur == null) return;
         String action = event.getIdentifier().getPath();
         Tag payload = event.getPayload();
-        serveur.execute(() -> {
+        serveur.execute(() -> executerAction(joueur, action, payload));
+    }
+
+    /** Toutes les actions des menus (fenetres et menus dessines). */
+    static void executerAction(ServerPlayer joueur, String action, Tag payload) {
+        {
+            if (Marche.ACTIONS.contains(action)) {
+                Marche.action(joueur, action, payload);
+                return;
+            }
             if (Telephone.ACTIONS.contains(action)) {
                 Telephone.action(joueur, action, payload);
                 return;
@@ -566,7 +600,7 @@ public final class LeFaconneur {
                 }
                 default -> { }
             }
-        });
+        }
     }
 
     private static void formulaireEnvoye(ServerPlayer joueur, String type, Tag payload, String... cles) {

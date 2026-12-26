@@ -43,6 +43,51 @@ final class Ecran {
     private String texteTitre = "";
     private boolean images = false;
     private final Map<Integer, Integer> pastilles = new HashMap<>();
+    private SimpleContainer contenu;
+    private Menu menu;
+    private ServerPlayer joueur;
+    private int revele = 99;          // rangees d'icones deja apparues (animation d'ouverture)
+    private boolean anime = true;
+    private Runnable aLaFermeture;
+
+    Ecran sansAnimation() {
+        anime = false;
+        return this;
+    }
+
+    /** Change le fond dessine (ex. vitrine, roulette). */
+    Ecran fond(String f) {
+        this.fond = f;
+        return this;
+    }
+
+    /** Met a jour une case de l'ecran deja ouvert (roulette, compteurs...). */
+    void majCase(int case_, ItemStack st) {
+        objets.set(case_, st);
+        if (contenu != null) {
+            contenu.setItem(case_, st);
+            if (menu != null) menu.broadcastChanges();
+        }
+    }
+
+    /** Nouveau texte de titre, renvoye a l'ecran ouvert sans le fermer. */
+    void majTitre(String texte) {
+        this.texteTitre = texte;
+        if (!images) titre = Component.literal(texte);
+        retitrer();
+    }
+
+    boolean ouvert() {
+        return joueur != null && menu != null && joueur.containerMenu == menu;
+    }
+
+    /** Renvoie l'ecran avec un nouveau titre (meme fenetre : la souris ne bouge pas). */
+    void retitrer() {
+        if (!ouvert()) return;
+        joueur.connection.send(new net.minecraft.network.protocol.game.ClientboundOpenScreenPacket(menu.containerId,
+                MenuType.GENERIC_9x6, composer()));
+        menu.sendAllDataToRemote();
+    }
 
     static Ecran nouveau() {
         Ecran e = new Ecran();
@@ -70,11 +115,11 @@ final class Ecran {
         StringBuilder sb = new StringBuilder("\uF001").append(fond).append("\uF002");
         for (int i = 0; i < 54; i++) {
             int idx = Glyphes.index(glyphe(objets.get(i)));
-            if (idx < 0) continue;
+            if (idx < 0 || i / 9 > revele) continue;
             int dx = 18 * (i % 9);
             sb.append(Glyphes.decale(dx)).append(Glyphes.icone(i / 9, idx)).append(Glyphes.decale(-(dx + 17)));
         }
-        for (var en : pastilles.entrySet()) {
+        if (revele >= 5) for (var en : pastilles.entrySet()) {
             int i = en.getKey();
             int dx = 18 * (i % 9) + 9;
             sb.append(Glyphes.decale(dx)).append(Glyphes.badge(i / 9, en.getValue())).append(Glyphes.decale(-(dx + 11)));
@@ -103,15 +148,32 @@ final class Ecran {
 
     /** Raccourci : une case qui lance une action du telephone. */
     Ecran action(int case_, ItemStack objet, String action, String payload) {
-        return poser(case_, objet, c -> Telephone.action(c.joueur(), action, payload == null ? null : StringTag.valueOf(payload)));
+        return poser(case_, objet, c -> LeFaconneur.executerAction(c.joueur(), action, payload == null ? null : StringTag.valueOf(payload)));
     }
 
     void ouvrir(ServerPlayer p) {
-        SimpleContainer contenu = new SimpleContainer(54);
+        contenu = new SimpleContainer(54);
         for (int i = 0; i < 54; i++) contenu.setItem(i, objets.get(i));
+        joueur = p;
         Ecran moi = this;
+        boolean animer = anime && images;
+        revele = animer ? -1 : 99;
         Component t = composer();
-        p.openMenu(new SimpleMenuProvider((id, inv, joueur) -> new Menu(id, inv, contenu, moi), t));
+        p.openMenu(new SimpleMenuProvider((id, inv, j) -> {
+            menu = new Menu(id, inv, contenu, moi);
+            return menu;
+        }, t));
+        if (animer) {
+            // Ouverture animee : les rangees d'icones apparaissent de haut en bas, puis les pastilles
+            for (int f = 0; f <= 6; f++) {
+                final int ff = f;
+                Telephone.plus_tard(45L * (f + 1), () -> {
+                    revele = ff == 6 ? 99 : ff;
+                    retitrer();
+                });
+            }
+            Telephone.bip(p, "minecraft:block.amethyst_block.step", 1.6);
+        }
     }
 
     /** Le menu : rien ne bouge, chaque clic est redirige vers l'action de la case. */
@@ -148,6 +210,12 @@ final class Ecran {
         public boolean stillValid(Player joueur) {
             return true;
         }
+
+        @Override
+        public void removed(Player joueur) {
+            super.removed(joueur);
+            if (ecran.aLaFermeture != null && ecran.joueur != null && ecran.joueur.containerMenu == this) ecran.aLaFermeture.run();
+        }
     }
 
     // --- Fabrication des icones ---------------------------------------------------------------
@@ -173,6 +241,72 @@ final class Ecran {
         st.set(DataComponents.CUSTOM_DATA, net.minecraft.world.item.component.CustomData.of(tag));
         return st;
     }
+
+    /** Garde le nom de l'objet et ajoute des lignes d'infobulle (objets reels : Marche, roulette). */
+    static ItemStack annoter(ItemStack st, String... lore) {
+        st = st.copy();
+        List<Component> lignes = new ArrayList<>();
+        ItemLore deja = st.get(DataComponents.LORE);
+        if (deja != null) lignes.addAll(deja.lines());
+        for (String l : lore) {
+            if (l == null || l.isEmpty()) continue;
+            for (String m : couper(l, 38)) lignes.add(Component.literal(m).withStyle(Style.EMPTY.withItalic(false).withColor(0xA39BAE)));
+        }
+        st.set(DataComponents.LORE, new ItemLore(lignes));
+        return st;
+    }
+
+    /** Objet vanilla en quantite (ex. 16 emeraudes), nomme. */
+    static ItemStack pile(net.minecraft.world.item.Item item, int n, String nom, String couleur, String... lore) {
+        ItemStack st = nommer(new ItemStack(item), nom, couleur, lore);
+        st.setCount(Math.max(1, Math.min(99, n)));
+        st.set(DataComponents.MAX_STACK_SIZE, 99);
+        return st;
+    }
+
+    /**
+     * Choix d'un montant au cadran (+1, +10, +100, +1000), sans clavier ; le titre se met a jour en direct.
+     */
+    static void montant(ServerPlayer p, String titre, ItemStack vedette, int depart, String unite,
+                        java.util.function.IntConsumer valider, Runnable annuler) {
+        int[] v = {Math.max(0, depart)};
+        Ecran e = nouveau().titre(p, Apps.fondVitrine(p), "  " + titre + " : " + v[0] + " " + unite);
+        e.poser(13, vedette, null);
+        int[] pas = {1, 10, 100, 1000};
+        for (int i = 0; i < 4; i++) {
+            final int d = pas[i];
+            e.poser(28 + i, pile(net.minecraft.world.item.Items.LIME_DYE, Math.min(64, d), "+" + d, "#7BD88F"), c -> {
+                v[0] = Math.min(1_000_000, v[0] + (c.maj() ? d * 10 : d));
+                Telephone.bip(c.joueur(), "minecraft:block.note_block.hat", 1.4);
+            });
+            e.poser(37 + i, pile(net.minecraft.world.item.Items.RED_DYE, Math.min(64, d), "-" + d, "#E07A7A"), c -> {
+                v[0] = Math.max(0, v[0] - (c.maj() ? d * 10 : d));
+                Telephone.bip(c.joueur(), "minecraft:block.note_block.hat", 0.9);
+            });
+        }
+        e.poser(33, controle(p, "ok", net.minecraft.world.item.Items.LIME_CONCRETE, "✔ Valider", "#7BD88F",
+                "Maj + clic sur un chiffre : x10"), c -> {
+            if (v[0] <= 0) {
+                Telephone.bip(c.joueur(), "minecraft:block.note_block.bass", 0.6);
+                return;
+            }
+            valider.accept(v[0]);
+        });
+        e.poser(42, controle(p, "actualiser", net.minecraft.world.item.Items.SUNFLOWER, "↺ Remettre à zéro", IVOIRE_HEX), c -> v[0] = 0);
+        e.poser(45, controle(p, "retour", net.minecraft.world.item.Items.ARROW, "◁ Annuler", IVOIRE_HEX), c -> annuler.run());
+        // apres chaque clic : titre a jour
+        Map<Integer, Consumer<Clic>> avant = new HashMap<>(e.actions);
+        for (var en : avant.entrySet()) {
+            Consumer<Clic> a = en.getValue();
+            e.actions.put(en.getKey(), c -> {
+                a.accept(c);
+                e.majTitre("  " + titre + " : " + v[0] + " " + unite);
+            });
+        }
+        e.ouvrir(p);
+    }
+
+    static final String IVOIRE_HEX = "#EDE6D6";
 
     static ItemStack tete(String pseudo, String nom, String couleur, String... lore) {
         ItemStack st = new ItemStack(Items.PLAYER_HEAD);

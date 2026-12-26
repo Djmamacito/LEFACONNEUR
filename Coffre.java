@@ -118,7 +118,10 @@ final class Coffre {
             case "app_coffre" -> Menus.ouvrir(LeFaconneur.serveur, p, ecran(p));
             case "coffre_ouvrir" -> ouvrir(p);
             case "coffre_lots" -> Menus.ouvrir(LeFaconneur.serveur, p, listeLots());
-            case "app_radio" -> Menus.ouvrir(LeFaconneur.serveur, p, radio());
+            case "app_radio" -> {
+                if (Telephone.images(p)) radioEcran(p);
+                else Menus.ouvrir(LeFaconneur.serveur, p, radio());
+            }
             case "radio" -> jouer(p, Telephone.texte(payload));
             case "radio_stop" -> {
                 LeFaconneur.executer("stopsound " + Telephone.nom(p) + " record");
@@ -212,6 +215,10 @@ final class Coffre {
         // Roulette : 22 tirages qui ralentissent, puis le vrai gain.
         List<Integer> rar = new ArrayList<>();
         for (int i = 0; i < 21; i++) rar.add(tirer(chances(serie + 3)));
+        if (Telephone.images(p)) {
+            roulette(p, gain, r, serie, k);
+            return;
+        }
         long t = 400;
         for (int i = 0; i < 22; i++) {
             final int etape = i;
@@ -234,6 +241,79 @@ final class Coffre {
             }
             recompenser(p, gain, r, serie);
         });
+    }
+
+    // --- Roulette dessinee (v3.6, facon « case opening ») -----------------------------------------
+    static net.minecraft.world.item.ItemStack pileLot(Lot l, int rarete) {
+        net.minecraft.world.item.Item it = net.minecraft.world.item.Items.CHEST;
+        try {
+            it = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(net.minecraft.resources.Identifier.parse(l.id));
+        } catch (Exception ignored) {
+        }
+        return Ecran.pile(it, Math.max(1, l.nombre), l.nom, COULEURS[rarete], NOMS[rarete]);
+    }
+
+    private static void roulette(ServerPlayer p, Lot gain, int r, int serie, String k) {
+        int n = 34, cible = 28;
+        List<Lot> bande = new ArrayList<>();
+        List<Integer> rars = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            int ra = i == cible ? r : tirer(chances(serie + 3));
+            rars.add(ra);
+            bande.add(i == cible ? gain : lotAuHasard(ra));
+        }
+        Ecran e = Ecran.nouveau().sansAnimation().titre(p, Apps.fondRoulette(p), "  🎁 Coffre de la Loge · série " + serie);
+        e.poser(4, Ecran.icone(p, "coffre", "Coffre du jour", Menus.OR, "Série : " + serie + " jour" + (serie > 1 ? "s" : "")), null);
+        for (int c = 0; c < 9; c++) e.poser(18 + c, pileLot(bande.get(c), rars.get(c)), null);
+        e.poser(45, Ecran.controle(p, "retour", net.minecraft.world.item.Items.ARROW, "◁ Accueil", Menus.IVOIRE),
+                c -> LeFaconneur.executerAction(c.joueur(), "accueil", null));
+        e.ouvrir(p);
+        long t = 300;
+        int pas = cible - 4;
+        for (int s = 1; s <= pas; s++) {
+            final int pos = s;
+            Telephone.plus_tard(t, () -> {
+                for (int c = 0; c < 9; c++) e.majCase(18 + c, pileLot(bande.get(pos + c), rars.get(pos + c)));
+                Telephone.bip(p, "minecraft:block.note_block.hat", 0.8 + pos * 0.04);
+            });
+            t += 45 + (long) s * s / 2 * 3;
+        }
+        final long fin = t + 500;
+        Telephone.plus_tard(fin, () -> {
+            EN_COURS.remove(k);
+            if (p.isRemoved()) {
+                rendreAPlusTard(k, gain);
+                return;
+            }
+            e.majCase(13, pileLot(gain, r));
+            e.majCase(31, pileLot(gain, r));
+            e.majTitre("  ✦ " + NOMS[r] + " ✦ " + gain.nom);
+            recompenser(p, gain, r, serie);
+        });
+    }
+
+    // --- Radio dessinee : les vrais disques ----------------------------------------------------
+    static void radioEcran(ServerPlayer p) {
+        Ecran e = Ecran.nouveau().titre(p, Apps.fondListe(p), "  ♫ Radio du Temple");
+        e.poser(0, Ecran.icone(p, "radio", "Radio du Temple", Menus.OR, "Seul toi l'entends.",
+                "Volume : curseur « Juke-box / blocs musicaux »."), null);
+        int i = 10;
+        for (String[] d : DISQUES) {
+            if (i == 17 || i == 26) i += 2;
+            net.minecraft.world.item.Item it = net.minecraft.world.item.Items.MUSIC_DISC_CAT;
+            try {
+                it = net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(
+                        net.minecraft.resources.Identifier.parse("minecraft:music_disc_" + d[0]));
+            } catch (Exception ignored) {
+            }
+            String id = d[0];
+            e.poser(i++, Ecran.pile(it, 1, "♫ " + d[1], Menus.IVOIRE, "Clic : écouter"), c -> jouer(c.joueur(), id));
+        }
+        e.poser(40, Ecran.controle(p, "silence", net.minecraft.world.item.Items.BARRIER, "■ Couper", "#E07A7A"),
+                c -> LeFaconneur.executerAction(c.joueur(), "radio_stop", null));
+        e.poser(45, Ecran.controle(p, "retour", net.minecraft.world.item.Items.ARROW, "◁ Accueil", Menus.IVOIRE),
+                c -> LeFaconneur.executerAction(c.joueur(), "accueil", null));
+        e.ouvrir(p);
     }
 
     private static final Map<String, List<Lot>> A_RENDRE = new ConcurrentHashMap<>();

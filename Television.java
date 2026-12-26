@@ -94,10 +94,22 @@ final class Television {
         double ex = face.getStepX() * 0.32, ez = face.getStepZ() * 0.32;
         String dans = "execute in " + t.dimension + " run ";
         String tag = "Tags:[\"lefaconneur_tv\",\"lftv_" + t.id + "\"]";
-        LeFaconneur.executer(dans + "summon item_display " + f(t.x) + " " + f(t.y) + " " + f(t.z)
-                + " {" + tag + ",Rotation:[" + t.yaw + "f,0f],item_display:\"fixed\","
-                + "item:{id:\"minecraft:flow_banner_pattern\",count:1,components:{\"minecraft:custom_model_data\":{strings:[\"lefaconneur:television\"]}}},"
-                + "transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[0f,0f,0f],scale:[3f,3f,3f]}}");
+        // v3.6 : poste en blocs d'affichage (3D vanilla, visible sans pack ni damier)
+        String[][] pieces = {
+                {"polished_blackstone", "-1.5", "-1.0", "-0.1", "3", "2", "0.2"},
+                {"black_concrete", "-1.35", "-0.85", "0.1", "2.7", "1.7", "0.02"},
+                {"black_concrete", "-1.35", "-0.85", "-0.12", "2.7", "1.7", "0.02"},
+                {"gold_block", "-1.52", "-1.05", "-0.12", "3.04", "0.07", "0.24"},
+                {"gold_block", "-1.52", "0.98", "-0.12", "3.04", "0.07", "0.24"},
+                {"lightning_rod", "-0.2", "1.0", "-0.2", "0.4", "0.7", "0.4"},
+                {"amethyst_cluster", "1.1", "-0.98", "0.12", "0.3", "0.3", "0.3"},
+        };
+        for (String[] b : pieces) {
+            LeFaconneur.executer(dans + "summon block_display " + f(t.x) + " " + f(t.y) + " " + f(t.z)
+                    + " {" + tag + ",Rotation:[" + t.yaw + "f,0f],block_state:{Name:\"minecraft:" + b[0] + "\"},brightness:{sky:15,block:13},"
+                    + "transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],translation:[" + b[1] + "f," + b[2] + "f,"
+                    + b[3] + "f],scale:[" + b[4] + "f," + b[5] + "f," + b[6] + "f]}}");
+        }
         LeFaconneur.executer(dans + "summon text_display " + f(t.x + ex) + " " + f(t.y - 0.62) + " " + f(t.z + ez)
                 + " {" + tag + ",Rotation:[" + t.yaw + "f,0f],billboard:\"fixed\",line_width:260,background:-15726574,"
                 + "text_opacity:255,alignment:\"left\",brightness:{sky:15,block:15},"

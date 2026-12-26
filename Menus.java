@@ -286,6 +286,17 @@ final class Menus {
             boolean test = json.has("lf_test");
             json.remove("lf_test");
             adapter(json, Telephone.images(joueur));
+            if (!test) {
+                try {
+                    if (Rendu.dessiner(joueur, json)) return;
+                } catch (Exception ex) {
+                    Telephone.erreur("menu dessine", ex);
+                }
+            }
+            json.remove("lf_icone");
+            json.remove("lf_dialogue");
+            // une fenetre par-dessus un inventaire du telephone : on ferme d'abord l'inventaire (cote serveur aussi)
+            if (joueur.containerMenu != joueur.inventoryMenu) joueur.closeContainer();
             if (!test && !Telephone.objets(joueur)) sansObjetsPack(json, Telephone.images(joueur));
             Dialog dialogue = Dialog.DIRECT_CODEC
                     .parse(serveur.registryAccess().createSerializationContext(JsonOps.INSTANCE), json)
