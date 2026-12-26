@@ -444,6 +444,9 @@ final class Ecran {
     static net.minecraft.world.item.Item vanilla(String app) {
         return switch (app) {
             case "fil" -> Items.WRITABLE_BOOK;
+            case "marche" -> Items.BARREL;
+            case "fiche" -> Items.NAME_TAG;
+            case "page", "info" -> Items.BOOK;
             case "messages" -> Items.FEATHER;
             case "appels" -> Items.BELL;
             case "contacts" -> Items.PLAYER_HEAD;
@@ -467,7 +470,7 @@ final class Ecran {
             case "banque" -> Items.EMERALD;
             case "agenda" -> Items.CLOCK;
             case "repondeur" -> Items.NOTE_BLOCK;
-            default -> Items.PAPER;
+            default -> Items.BOOK; // jamais de papier : le pack le redefinit (damier sur certains PC)
         };
     }
 }
